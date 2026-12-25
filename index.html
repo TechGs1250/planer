@@ -1,0 +1,2342 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Erweiterter Raumplaner (Pro + Freie Form + 3D)</title>
+    <link rel="icon" type="image/png" href="icon.png">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <!-- Three.js für 3D Darstellung -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    
+    <style>
+        :root {
+            --bg-body: #f4f7f6;
+            --text-main: #333;
+            --bg-panel: #fff;
+            --bg-subtle: #eef2f5;
+            --bg-item: #f9f9f9;
+            --border-color: #ddd;
+            --border-light: #eee;
+            --canvas-bg: #fafafa;
+            --heading-color: #444;
+            --input-bg: #fff;
+            --input-border: #ccc;
+        }
+
+        body.dark-mode {
+            --bg-body: #181a1b;
+            --text-main: #e6e8ea;
+            --bg-panel: #242628;
+            --bg-subtle: #2f3235;
+            --bg-item: #2c2f32;
+            --border-color: #444;
+            --border-light: #3a3d40;
+            --canvas-bg: #1e2022;
+            --heading-color: #f0f2f5;
+            --input-bg: #1b1d1f;
+            --input-border: #555;
+        }
+
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            margin: 0; 
+            padding: 20px; 
+            display: flex; 
+            gap: 20px; 
+            background-color: var(--bg-body);
+            color: var(--text-main);
+            height: 100vh;
+            box-sizing: border-box;
+            transition: background-color 0.25s, color 0.25s;
+        }
+        .controls { 
+            width: 440px; 
+            background: var(--bg-panel); 
+            padding: 20px; 
+            border-radius: 8px; 
+            box-shadow: 0 2px 10px rgba(0,0,0,0.15); 
+            overflow-y: auto;
+            max-height: 100%;
+            transition: background-color 0.25s;
+        }
+        .canvas-container { 
+            flex-grow: 1; 
+            display: flex; 
+            flex-direction: column;
+            justify-content: center; 
+            align-items: center; 
+            background: var(--bg-panel);
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.15); 
+            padding: 20px;
+            position: relative;
+            transition: background-color 0.25s;
+        }
+        .canvas-toolbar {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 10px;
+            width: 100%;
+            justify-content: flex-end;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .canvas-toolbar button {
+            width: auto;
+            margin-top: 0;
+            padding: 8px 14px;
+            font-size: 0.9em;
+        }
+        .room-warning-banner {
+            display: none;
+            position: absolute;
+            top: 64px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: calc(100% - 40px);
+            max-width: 760px;
+            box-sizing: border-box;
+            background: rgba(231, 76, 60, 0.92);
+            border: 1px solid #c0392b;
+            color: #fff;
+            padding: 8px 14px;
+            border-radius: 6px;
+            font-size: 0.88em;
+            font-weight: 600;
+            z-index: 20;
+            pointer-events: none;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+        }
+        body.dark-mode .room-warning-banner {
+            color: #fff;
+            background: rgba(192, 57, 43, 0.94);
+            border-color: #e74c3c;
+        }
+        .measure-hint {
+            margin-right: auto;
+            font-size: 0.85em;
+            color: #16a085;
+            font-weight: bold;
+            display: none;
+        }
+        canvas { 
+            border: 1px solid var(--border-color); 
+            background: var(--canvas-bg); 
+            width: 100%;
+            max-height: calc(90vh - 70px);
+            object-fit: contain;
+        }
+        canvas.measuring { cursor: crosshair; }
+        canvas.can-grab { cursor: grab; }
+        canvas.dragging-obj { cursor: grabbing; }
+        h2 { margin-top: 0; font-size: 1.1em; color: var(--heading-color); border-bottom: 2px solid var(--border-light); padding-bottom: 8px; }
+        .section-header { display: flex; align-items: center; gap: 10px; margin-top: 20px; }
+        .section-header input[type="checkbox"] { width: auto; margin: 0; transform: scale(1.2); cursor: pointer; }
+        label { display: block; margin-top: 10px; font-weight: 600; font-size: 0.85em; }
+        input[type="text"], input[type="number"], select { 
+            width: 100%; 
+            margin-top: 4px; 
+            padding: 8px; 
+            box-sizing: border-box; 
+            border: 1px solid var(--input-border);
+            border-radius: 4px;
+            background: var(--input-bg);
+            color: var(--text-main);
+        }
+        input[type="color"] {
+            width: 100%;
+            height: 36px;
+            margin-top: 4px;
+            padding: 2px;
+            border: 1px solid var(--input-border);
+            border-radius: 4px;
+            background: var(--input-bg);
+            cursor: pointer;
+            box-sizing: border-box;
+        }
+        .flex-row { display: flex; gap: 10px; }
+        .flex-row > label { flex: 1; }
+        .radio-group { display: flex; gap: 15px; margin-bottom: 12px; background: var(--bg-subtle); padding: 10px; border-radius: 4px; }
+        .radio-group label { margin-top: 0; font-size: 1em; display: flex; align-items: center; gap: 5px; cursor: pointer; }
+        
+        .toggle-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: var(--bg-subtle);
+            padding: 8px 12px;
+            border-radius: 6px;
+            margin-bottom: 10px;
+            font-size: 0.9em;
+            font-weight: 600;
+        }
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 48px;
+            height: 24px;
+            margin: 0;
+        }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #95a5a6;
+            transition: 0.3s;
+            border-radius: 24px;
+        }
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: 0.3s;
+            border-radius: 50%;
+        }
+        input:checked + .slider { background-color: #8e44ad; }
+        input.expert-input:checked + .slider { background-color: #e67e22; }
+        input:checked + .slider:before { transform: translateX(24px); }
+
+        .view-options {
+            background: var(--bg-subtle);
+            padding: 8px 12px;
+            border-radius: 4px;
+            margin-bottom: 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .view-options-main label {
+            margin-top: 0;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+            font-size: 0.92em;
+        }
+        .dim-filters {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px 12px;
+            padding-top: 6px;
+            border-top: 1px solid var(--border-color);
+        }
+        .dim-filters label {
+            margin-top: 0;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            cursor: pointer;
+            font-size: 0.82em;
+            font-weight: 600;
+            color: var(--text-main);
+        }
+        .dim-filters input[type="checkbox"] { margin: 0; cursor: pointer; }
+
+        .top-actions { display: flex; gap: 8px; margin-bottom: 12px; }
+        .top-actions button { margin-top: 0; }
+
+        .snap-wall-btns, .rot-btns { display: flex; gap: 5px; margin-top: 6px; }
+        .snap-wall-btns button, .rot-btns button {
+            margin-top: 0;
+            padding: 6px 4px;
+            font-size: 0.78em;
+            background: #6c7a89;
+        }
+        .snap-wall-btns button:hover, .rot-btns button:hover { background: #525e6a; }
+
+        button { 
+            width: 100%;
+            background: #2b78e4; 
+            color: white; 
+            border: none; 
+            cursor: pointer; 
+            border-radius: 4px; 
+            margin-top: 15px; 
+            padding: 10px;
+            font-weight: bold;
+            transition: background 0.2s;
+        }
+        button:hover { background: #1a5cba; }
+        .btn-success { background: #28a745; }
+        .btn-success:hover { background: #218838; }
+        .btn-warning { background: #f39c12; }
+        .btn-warning:hover { background: #d68910; }
+        .btn-yellow { background: #d4ac0d; color: #222; }
+        .btn-yellow:hover { background: #b7950b; }
+        .btn-danger { background: #dc3545; }
+        .btn-danger:hover { background: #c82333; }
+        .btn-info { background: #17a2b8; }
+        .btn-info:hover { background: #138496; }
+        .btn-purple { background: #8e44ad; }
+        .btn-purple:hover { background: #732d91; }
+        .btn-dark { background: #34495e; }
+        .btn-dark:hover { background: #2c3e50; }
+        .btn-3d { background: #9b59b6; font-size: 1.05em; padding: 12px; flex: 1; }
+        .btn-3d:hover { background: #8e44ad; }
+        .btn-measure-active { background: #16a085 !important; box-shadow: 0 0 0 2px #1abc9c; }
+        
+        .element-list { margin-top: 10px; font-size: 0.8em; max-height: 170px; overflow-y: auto; }
+        .element-item { 
+            background: var(--bg-item); 
+            border: 1px solid var(--border-light); 
+            padding: 6px; 
+            margin-bottom: 4px; 
+            border-radius: 4px; 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center;
+            gap: 6px;
+        }
+        .element-item.out-of-bounds {
+            border-color: #e74c3c;
+            background: rgba(231, 76, 60, 0.12);
+        }
+        .obj-inline-inputs {
+            display: flex;
+            gap: 4px;
+            margin-top: 4px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .obj-inline-inputs label {
+            margin: 0;
+            font-size: 0.85em;
+            font-weight: normal;
+            display: flex;
+            align-items: center;
+            gap: 2px;
+        }
+        .obj-inline-inputs input {
+            width: 50px;
+            margin: 0;
+            padding: 2px 4px;
+            font-size: 0.9em;
+        }
+        .obj-inline-inputs button {
+            width: auto;
+            margin: 0;
+            padding: 2px 6px;
+            font-size: 0.85em;
+            background: #6c7a89;
+        }
+        .delete-btn { color: #dc3545; cursor: pointer; font-weight: bold; padding: 0 5px; }
+        .delete-btn:hover { color: #a71d2a; }
+        #shapeParams { background: var(--bg-subtle); padding: 10px; border-radius: 4px; margin-top: 10px; }
+        .point-row { display: flex; gap: 5px; margin-bottom: 5px; align-items: center; }
+        .point-row input { margin-top: 0; }
+
+        /* 3D Modal Container */
+        #modal3d {
+            display: none; 
+            position: fixed; 
+            top: 0; left: 0; 
+            width: 100vw; height: 100vh; 
+            background: rgba(0,0,0,0.9); 
+            z-index: 9999; 
+            flex-direction: column;
+        }
+        #modal3d-header {
+            padding: 15px 20px; 
+            background: #2c3e50; 
+            color: white; 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center;
+        }
+        #modal3d-header h3 { margin: 0; }
+        #modal3d-header .header-buttons { display: flex; gap: 10px; align-items: center; }
+        #modal3d-header .close-btn { 
+            width: auto; margin: 0; padding: 8px 15px; 
+            background: #e74c3c; border-radius: 4px;
+        }
+        #container3d { flex-grow: 1; width: 100%; position: relative; overflow: hidden; background: #e0e6ed; }
+        #container3d canvas { border: none; border-radius: 0; width: 100% !important; height: 100% !important; max-height: none; }
+
+        /* Changelog Modal */
+        #modalChangelog {
+            display: none;
+            position: fixed;
+            top: 0; left: 0;
+            width: 100vw; height: 100vh;
+            background: rgba(0, 0, 0, 0.6);
+            z-index: 10000;
+            justify-content: center;
+            align-items: center;
+        }
+        .changelog-box {
+            background: var(--bg-panel);
+            color: var(--text-main);
+            width: 90%;
+            max-width: 560px;
+            max-height: 80vh;
+            border-radius: 8px;
+            box-shadow: 0 5px 25px rgba(0,0,0,0.3);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .changelog-header {
+            background: #2c3e50;
+            color: #fff;
+            padding: 15px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .changelog-header h3 { margin: 0; font-size: 1.15em; }
+        .changelog-header button { width: auto; margin: 0; padding: 6px 12px; background: #e74c3c; }
+        .changelog-body { padding: 20px; overflow-y: auto; line-height: 1.5; }
+        .changelog-entry { margin-bottom: 18px; border-bottom: 1px solid var(--border-light); padding-bottom: 12px; }
+        .changelog-entry:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+        .changelog-version { font-weight: bold; color: #2b78e4; font-size: 1.05em; margin-bottom: 6px; }
+        .changelog-entry ul { margin: 5px 0 0 0; padding-left: 20px; font-size: 0.92em; }
+        .changelog-entry li { margin-bottom: 4px; }
+        
+        .tooltip-info {
+            position: relative;
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            background: #2b78e4;
+            color: white;
+            border-radius: 50%;
+            width: 16px;
+            height: 16px;
+            font-size: 11px;
+            font-weight: bold;
+            margin-left: 6px;
+            cursor: help;
+            vertical-align: middle;
+        }
+        .tooltip-info .tooltip-text {
+            visibility: hidden;
+            width: 260px;
+            background-color: #2c3e50;
+            color: #fff;
+            text-align: left;
+            border-radius: 6px;
+            padding: 10px;
+            position: absolute;
+            z-index: 1000;
+            bottom: 150%;
+            left: 50%;
+            transform: translateX(-50%);
+            opacity: 0;
+            transition: opacity 0.3s;
+            font-size: 12px;
+            font-weight: normal;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+            line-height: 1.4;
+        }
+        .tooltip-info:hover .tooltip-text { visibility: visible; opacity: 1; }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <div class="toggle-bar">
+            <span>🌙 Dark Mode</span>
+            <label class="switch" title="Zwischen Hell- und Dunkelmodus wechseln">
+                <input type="checkbox" id="darkModeToggle" onchange="toggleDarkMode(this.checked)">
+                <span class="slider"></span>
+            </label>
+        </div>
+
+        <div class="toggle-bar">
+            <span>🛠️ Expert (Möbel außerhalb des Raumes erlauben)</span>
+            <label class="switch" title="Erlaubt das Ablegen von Möbeln außerhalb der Raumgrenzen">
+                <input type="checkbox" class="expert-input" id="cbExpertMode" onchange="drawPlan()">
+                <span class="slider"></span>
+            </label>
+        </div>
+
+        <div class="top-actions">
+            <button class="btn-3d" onclick="open3D()">👁️ In 3D betrachten</button>
+            <button class="btn-dark" style="width: auto; padding: 12px 14px;" onclick="openChangelog()" title="Neueste Änderungen anzeigen">📋 Changelog</button>
+        </div>
+
+        <div class="radio-group">
+            <label><input type="radio" name="planType" value="room" checked onchange="togglePlanType()"> Raumplaner</label>
+            <label><input type="radio" name="planType" value="house" onchange="togglePlanType()"> Hausplaner <span style="font-size: 0.85em; color: #e67e22; font-weight: bold;">(beta)</span></label>
+        </div>
+
+        <div class="view-options">
+            <div class="view-options-main">
+                <label><input type="checkbox" id="cbShowDims" checked onchange="toggleAllDimsMaster(this.checked); drawPlan();"> 📏 Maßlinien anzeigen</label>
+            </div>
+            <div class="dim-filters" id="dimCategoryFilters">
+                <label><input type="checkbox" id="cbDimElec" checked onchange="drawPlan()"> Strom</label>
+                <label><input type="checkbox" id="cbDimWater" checked onchange="drawPlan()"> Wasser</label>
+                <label><input type="checkbox" id="cbDimObjects" checked onchange="drawPlan()"> Möbel</label>
+                <label><input type="checkbox" id="cbDimElems" checked onchange="drawPlan()"> Fenster & Türen</label>
+            </div>
+        </div>
+
+        <h2>1. Raum & Form</h2>
+        <div class="flex-row">
+            <label>Name: <input type="text" id="roomName" value="Wohnzimmer" oninput="drawPlan()"></label>
+            <label>Raumhöhe (cm): <input type="number" id="roomHeight" value="250" oninput="drawPlan()"></label>
+        </div>
+        
+        <label>Form: 
+            <select id="roomShape" onchange="onShapeChange()">
+                <option value="rect" selected>Rechteck</option>
+                <option value="l-shape">L-Form</option>
+                <option value="u-shape">U-Form</option>
+                <option value="free">Freie Form (Polygon)</option>
+            </select>
+        </label>
+        
+        <div class="flex-row" id="standardDims">
+            <label>Gesamtbreite (X): <input type="number" id="roomWidth" value="500" oninput="handleDimensionChange()"></label>
+            <label>Gesamtlänge (Y): <input type="number" id="roomLength" value="400" oninput="handleDimensionChange()"></label>
+        </div>
+        <div id="shapeParams" style="display: none;"></div>
+        
+        <div id="extWallSettings" style="display: none; background: #e8f0fe; color: #222; padding: 10px; border-radius: 4px; margin-top: 10px; border-left: 4px solid #4285f4;">
+            <label>Dicke Außenmauern (cm): <input type="number" id="extWallThickness" value="30" oninput="drawPlan()"></label>
+        </div>
+
+        <h2 id="interiorWallsHeader" class="section-header">
+            <input type="checkbox" id="cbIntWalls" onchange="toggleVisibility('interiorWallsSection', this.checked); drawPlan();" checked> 
+            Zwischenwände
+        </h2>
+        <div id="interiorWallsSection">
+            <div class="flex-row">
+                <label>Länge (cm): <input type="number" id="iwLength" value="200"></label>
+                <label>Dicke (cm): <input type="number" id="iwThickness" value="15"></label>
+                <label>Höhe (cm): <input type="number" id="iwHeight" value="250"></label>
+            </div>
+            <div class="flex-row">
+                <label>Abstand Innenmauer links (X cm): <input type="number" id="iwX" value="0"></label>
+                <label>Abstand Innenmauer oben (Y cm): <input type="number" id="iwY" value="0"></label>
+            </div>
+            <label>Ausrichtung:
+                <select id="iwDir">
+                    <option value="v">Vertikal (Oben nach Unten)</option>
+                    <option value="h">Horizontal (Links nach Rechts)</option>
+                </select>
+            </label>
+            <div class="snap-wall-btns">
+                <button type="button" onclick="snapInteriorWallTo('left')">⬅️ Links</button>
+                <button type="button" onclick="snapInteriorWallTo('right')">➡️ Rechts</button>
+                <button type="button" onclick="snapInteriorWallTo('top')">⬆️ Oben</button>
+                <button type="button" onclick="snapInteriorWallTo('bottom')">⬇️ Unten</button>
+            </div>
+            <button class="btn-purple" onclick="addInteriorWall()">Zwischenwand Hinzufügen</button>
+            <div class="element-list" id="interiorWallList"></div>
+        </div>
+
+        <h2 style="margin-top: 20px;">2. Türen & Fenster</h2>
+        <div class="flex-row">
+            <label>Typ: 
+                <select id="elemType" onchange="updateElementOptions()">
+                    <option value="window">Fenster</option>
+                    <option value="door">Tür</option>
+                </select>
+            </label>
+            <label>Außenwand: 
+                <select id="elemWall" onchange="updateRelativeReferences()"></select>
+            </label>
+        </div>
+        <div class="flex-row">
+            <label>Abstand v. Ecke (cm): <input type="number" id="elemPos" value="100"></label>
+            <label>Breite (cm): <input type="number" id="elemSize" value="100"></label>
+        </div>
+        <div class="flex-row">
+            <label>Höhe (cm): <input type="number" id="elemHeight" value="120"></label>
+            <label>Brüstungshöhe (cm): <input type="number" id="elemZ" value="90"></label>
+        </div>
+        <label>Öffnungsrichtung / Art:
+            <select id="elemDirection">
+                <option value="tilt">Dreh-Kipp (Standard)</option>
+                <option value="fixed">Festverglast (Ohne Öffnung)</option>
+            </select>
+        </label>
+        <button class="btn-success" onclick="addElement()">Fenster/Tür Hinzufügen</button>
+        <div class="element-list" id="elementList"></div>
+
+        <h2 style="margin-top: 20px;">3. Elektroinstallation <span style="color:#d4ac0d;">(Gelb)</span></h2>
+        <div class="flex-row">
+            <label>Typ: 
+                <select id="elecType">
+                    <option value="socket">Steckdose</option>
+                    <option value="switch">Lichtschalter</option>
+                    <option value="internet">Internet</option>
+                    <option value="network">Netzwerk</option>
+                </select>
+            </label>
+            <label>Wand: 
+                <select id="elecWall" onchange="updateRelativeReferences()"></select>
+            </label>
+        </div>
+        <label>Bezugspunkt:
+            <select id="elecRef">
+                <option value="none">Wandanfang (Ecke)</option>
+            </select>
+        </label>
+        <label>Abstand zum Bezug (cm): <input type="number" id="elecDist" value="15"></label>
+        <button class="btn-yellow" onclick="addElectric()">Elektro Hinzufügen</button>
+        <div class="element-list" id="electricList"></div>
+
+        <h2 style="margin-top: 20px;">4. Wasseranschlüsse</h2>
+        <div class="flex-row">
+            <label>Typ: 
+                <select id="waterType">
+                    <option value="hot">Warmwasser (Rot)</option>
+                    <option value="cold">Kaltwasser (Blau)</option>
+                </select>
+            </label>
+            <label>Wand: 
+                <select id="waterWall" onchange="updateWaterRelativeReferences()"></select>
+            </label>
+        </div>
+        <label>Bezugspunkt:
+            <select id="waterRef">
+                <option value="none">Wandanfang (Ecke)</option>
+            </select>
+        </label>
+        <div class="flex-row">
+            <label>Abstand zum Bezug (cm): <input type="number" id="waterDist" value="50"></label>
+            <label>Höhe ab Boden (cm): <input type="number" id="waterZ" value="60"></label>
+        </div>
+        <button class="btn-info" onclick="addWater()">Wasseranschluss Hinzufügen</button>
+        <div class="element-list" id="waterList"></div>
+
+        <h2 class="section-header">
+            <input type="checkbox" id="cbObjects" onchange="toggleVisibility('objectsSection', this.checked); drawPlan();"> 
+            5. Objekte (Möbel)
+        </h2>
+        <div id="objectsSection" style="display: none;">
+            <p style="font-size: 0.78em; opacity: 0.8; margin: 4px 0 8px 0;">💡 Tipp: Möbel bleiben immer am Cursor greifbar und gleiten ohne Expert-Modus an den Raumgrenzen entlang.</p>
+            <label>Bezeichnung: 
+                <span class="tooltip-info">i
+                    <span class="tooltip-text">
+                        <b>Automatisch als 3D-Modell generiert:</b><br>
+                        • Tisch, Nachttisch, Stuhl, Sofa / Couch, Eckbank<br>
+                        • Schrank, Sideboard, Lowboard, Regal<br>
+                        • TV / Fernseher<br>
+                        • Ofen / Herd / Kamin<br>
+                        • Bett<br>
+                        • Badewanne, Dusche<br>
+                        • Spiegel<br>
+                        • Spiegelschrank (mit "Waschbecken" im Namen für Unterschrank+Becken)<br><br>
+                        <i>Andere Namen werden als Quader dargestellt.</i>
+                    </span>
+                </span>
+                <input type="text" id="objName" value="Tisch">
+            </label>
+            
+            <div style="margin-top: 5px; font-size: 0.85em; background: #e8f0fe; color: #222; padding: 5px; border-radius: 4px;">
+                <label style="display:inline; margin:0;">TV-Größen (B x H): 
+                    <select id="tvPreset" onchange="applyTvPreset()" style="width: auto; padding: 2px; margin-left: 5px; background: #fff; color: #222;">
+                        <option value="">-- Maß wählen --</option>
+                        <option value="71,40">32 Zoll (71x40 cm)</option>
+                        <option value="97,56">43 Zoll (97x56 cm)</option>
+                        <option value="111,64">50 Zoll (111x64 cm)</option>
+                        <option value="123,71">55 Zoll (123x71 cm)</option>
+                        <option value="145,83">65 Zoll (145x83 cm)</option>
+                        <option value="168,95">75 Zoll (168x95 cm)</option>
+                        <option value="190,107">85 Zoll (190x107 cm)</option>
+                    </select>
+                </label>
+            </div>
+
+            <div class="flex-row">
+                <label>Breite (X cm): <input type="number" id="objW" value="120"></label>
+                <label>Tiefe (Y cm): <input type="number" id="objL" value="80"></label>
+                <label>Höhe (Z cm): <input type="number" id="objH_input" value="80"></label>
+            </div>
+            <div class="flex-row">
+                <label>Abstand v. Links (X cm): <input type="number" id="objX" value="150"></label>
+                <label>Abstand v. Oben (Y cm): <input type="number" id="objY" value="150"></label>
+                <label>Bodenabstand (cm): <input type="number" id="objZ" value="0"></label>
+            </div>
+            <label>Drehung (°): <input type="number" id="objRot" value="0" step="15"></label>
+            <div class="rot-btns">
+                <button type="button" onclick="stepNewObjRot(-90)">↺ -90°</button>
+                <button type="button" onclick="stepNewObjRot(90)">↻ +90°</button>
+                <button type="button" onclick="document.getElementById('objRot').value = 0;">0°</button>
+            </div>
+            <button class="btn-warning" onclick="addObject()">Objekt Hinzufügen</button>
+            <div class="element-list" id="objectList"></div>
+        </div>
+
+        <h2 class="section-header">
+            <input type="checkbox" id="cbFloor" onchange="toggleVisibility('floorSection', this.checked); drawPlan();"> 
+            6. Bodenbelag
+        </h2>
+        <div id="floorSection" style="display: none;">
+            <div class="flex-row">
+                <label>Muster:
+                    <select id="floorTexture" onchange="drawPlan(); if(typeof init3D === 'function' && document.getElementById('modal3d').style.display === 'flex') init3D();">
+                        <option value="wood">Holz / Laminat</option>
+                        <option value="tiles">Fliesen</option>
+                        <option value="herringbone">Fischgrät</option>
+                        <option value="carpet">Teppich</option>
+                        <option value="concrete">Beton / Estrich</option>
+                    </select>
+                </label>
+                <label style="max-width: 90px;">Farbe:
+                    <input type="color" id="floorColor" value="#d4a373" oninput="drawPlan(); if(typeof init3D === 'function' && document.getElementById('modal3d').style.display === 'flex') init3D();">
+                </label>
+            </div>
+            <div class="flex-row">
+                <label>Plattenbreite (cm): <input type="number" id="tileW" value="100" oninput="drawPlan()"></label>
+                <label>Plattenlänge (cm): <input type="number" id="tileL" value="20" oninput="drawPlan()"></label>
+            </div>
+            <div style="background: var(--bg-subtle); padding: 10px; border-radius: 4px; margin-top: 10px; font-size: 0.9em;">
+                <strong>Bedarf:</strong><br>
+                Ganze Platten: <span id="resFull" style="font-weight:bold; color:#28a745;">0</span><br>
+                Teilstücke (Verschnitt): <span id="resPartial" style="font-weight:bold; color:#dc3545;">0</span><br>
+                Gesamtplatten: <span id="resTotal" style="font-weight:bold;">0</span>
+            </div>
+        </div>
+
+        <h2 style="margin-top: 20px;">7. Zusätzliche Bemaßungen</h2>
+        <div class="flex-row">
+            <label>Start X (cm): <input type="number" id="cdX1" value="0"></label>
+            <label>Start Y (cm): <input type="number" id="cdY1" value="0"></label>
+        </div>
+        <div class="flex-row">
+            <label>Ende X (cm): <input type="number" id="cdX2" value="200"></label>
+            <label>Ende Y (cm): <input type="number" id="cdY2" value="0"></label>
+        </div>
+        <label>Beschriftung (optional): <input type="text" id="cdLabel" placeholder="z.B. Stellfläche Sofa"></label>
+        <button class="btn-info" onclick="addCustomDimension()">➕ Bemaßung hinzufügen</button>
+        <div class="element-list" id="customDimList"></div>
+
+        <h2 style="margin-top: 20px;">8. Export & Projekt</h2>
+        <button class="btn-info" style="background: #34495e; margin-bottom: 10px;" onclick="newProject()">📄 Neues Projekt</button>
+        <div class="flex-row" style="margin-bottom: 10px;">
+            <button class="btn-success" onclick="saveProject()">Projekt speichern</button>
+            <button class="btn-warning" onclick="document.getElementById('fileInput').click()">Projekt laden</button>
+            <input type="file" id="fileInput" style="display:none" accept=".json" onchange="loadProject(event)">
+        </div>
+        <div class="flex-row">
+            <button class="btn-danger" onclick="exportPDF()">Als PDF speichern</button>
+            <button class="btn-info" onclick="resetPdfDirectory()" style="width: auto; padding: 10px 15px;">📂 Ändern</button>
+        </div>
+    </div>
+
+    <div class="canvas-container">
+        <div class="canvas-toolbar">
+            <span id="measureHint" class="measure-hint">📍 Klicke Start- und Endpunkt im Plan an (fängt automatisch an Ecken/Objekten)</span>
+            <button id="btnMeasureToggle" class="btn-info" onclick="toggleMeasureMode()">📏 Entfernung messen / Bemaßen (2D)</button>
+            <button id="btnClearMeasures" class="btn-danger" style="display:none;" onclick="clearMeasurements()">🗑️ Messungen löschen</button>
+        </div>
+        <div id="roomWarningBanner" class="room-warning-banner"></div>
+        <canvas id="planCanvas" width="800" height="800"></canvas>
+    </div>
+
+    <!-- Changelog Modal -->
+    <div id="modalChangelog" onclick="if(event.target === this) closeChangelog()">
+        <div class="changelog-box">
+            <div class="changelog-header">
+                <h3>📋 Changelog – Neueste Updates</h3>
+                <button onclick="closeChangelog()">✖ Schließen</button>
+            </div>
+            <div class="changelog-body">
+                <div class="changelog-entry">
+                    <div class="changelog-version">Update v2.4 (Aktuell)</div>
+                    <ul>
+                        <li><b>Neue & detailliertere 3D-Möbel:</b> Nachttisch (mit Schubladen & Füßen) und Regal (mit Einlegeböden) ergänzt; Sideboard, Schrank und Bett (mit Kopfteil, Füßen, Decke & Kissen) deutlich detaillierter.</li>
+                        <li><b>Fixierte Skizze bei Kollisionswarnung:</b> Der Warnbanner überlagert den oberen Bereich, ohne Toolbar oder Plan zu verschieben.</li>
+                        <li><b>Exaktes Cursor-Mapping & Wand-Sliding:</b> Berücksichtigt Rahmen und <code>object-fit: contain</code>, behält den Griffpunkt konstant und schiebt Möbel ohne Expert-Modus sauber an den Grenzen entlang.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3D Overlay Container -->
+    <div id="modal3d">
+        <div id="modal3d-header">
+            <h3>3D Ansicht (Klicken & Ziehen zum Drehen, Mausrad zum Zoomen)</h3>
+            <div class="header-buttons">
+                <div style="display: flex; align-items: center; gap: 8px; background: #34495e; padding: 5px 10px; border-radius: 4px; margin-right: 15px;">
+                    <label style="color: #ecf0f1; margin: 0; cursor: pointer; display: flex; align-items: center; gap: 5px; font-size: 0.9em; font-weight: bold; border-right: 1px solid #7f8c8d; padding-right: 10px; margin-right: 5px;">
+                        <input type="checkbox" id="toggleMainWalls3D" onchange="toggleMainWalls()" checked> Hauptwände zeigen
+                    </label>
+                    <label style="color: #f1c40f; margin: 0; cursor: pointer; display: flex; align-items: center; gap: 5px; font-size: 0.9em; font-weight: bold;">
+                        <input type="checkbox" id="highlightElec3D" onchange="toggleElectricHighlight()"> Steckdosen markieren
+                    </label>
+                    <input type="color" id="highlightColor3D" value="#e74c3c" onchange="toggleElectricHighlight()" style="width: 25px; height: 25px; border: none; padding: 0; cursor: pointer; border-radius: 3px;">
+                </div>
+                <button class="btn-success" style="width: auto; margin: 0; padding: 8px 15px;" onclick="download3DImage()">📸 Bild speichern</button>
+                <button class="close-btn" onclick="close3D()">✖ Schließen</button>
+            </div>
+        </div>
+        <div id="container3d"></div>
+    </div>
+
+    <script>
+        let elements = [];
+        let electrics = [];
+        let waters = [];
+        let objects = [];
+        let interiorWalls = [];
+        let freePoints = [[0,0], [800,0], [800,600], [400,800], [0,600]];
+        let pdfDirectoryHandle = null; 
+
+        let isMeasureMode = false;
+        let measureStart = null;
+        let measureHover = null;
+        let measurements = [];
+        let currentTransform = { scale: 1, offsetX: 0, offsetY: 0 };
+
+        let draggingObjId = null;
+        let dragOffsetCm = { x: 0, y: 0 };
+        let dragLastValidPos = { x: 0, y: 0 };
+        let dragAttemptOutOfBounds = false;
+        
+        const canvas = document.getElementById('planCanvas');
+        const ctx = canvas.getContext('2d');
+
+        let renderer3d, scene3d, camera3d, controls3d, animationId;
+        let electricMeshes3D = []; 
+        let mainWallMeshes3D = []; 
+
+        const ELEC_COLOR_LINE = '#d4ac0d';
+        const ELEC_COLOR_FILL = '#f1c40f';
+        const WATER_HOT_COLOR = '#e74c3c';
+        const WATER_COLD_COLOR = '#2980b9';
+
+        function isDarkMode() { return document.body.classList.contains('dark-mode'); }
+        function isExpertMode() { const cb = document.getElementById('cbExpertMode'); return !!(cb && cb.checked); }
+
+        function toggleDarkMode(enabled) {
+            document.body.classList.toggle('dark-mode', enabled);
+            const toggle = document.getElementById('darkModeToggle');
+            if (toggle) toggle.checked = enabled;
+            try { localStorage.setItem('raumplaner_darkmode', enabled ? '1' : '0'); } catch (e) {}
+            drawPlan();
+            if (scene3d) {
+                scene3d.background = new THREE.Color(enabled ? 0x1e2022 : 0xe0e6ed);
+                if (renderer3d && camera3d) renderer3d.render(scene3d, camera3d);
+            }
+        }
+
+        function stepNewObjRot(delta) {
+            const el = document.getElementById('objRot');
+            const cur = parseFloat(el.value) || 0;
+            el.value = (((cur + delta) % 360) + 360) % 360;
+        }
+
+        function openChangelog() { document.getElementById('modalChangelog').style.display = 'flex'; }
+        function closeChangelog() { document.getElementById('modalChangelog').style.display = 'none'; }
+
+        function toggleAllDimsMaster(checked) {
+            ['cbDimElec', 'cbDimWater', 'cbDimObjects', 'cbDimElems'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.checked = checked;
+            });
+        }
+        function showDimensions() { const cb = document.getElementById('cbShowDims'); return !cb || cb.checked; }
+        function showDimCategory(cat) {
+            if (!showDimensions()) return false;
+            const map = { electric: 'cbDimElec', water: 'cbDimWater', object: 'cbDimObjects', element: 'cbDimElems' };
+            const cb = document.getElementById(map[cat]);
+            return !cb || cb.checked;
+        }
+
+        function applyTvPreset() {
+            const val = document.getElementById('tvPreset').value;
+            if (val) {
+                const [w, h] = val.split(',');
+                document.getElementById('objW').value = w;
+                document.getElementById('objH_input').value = h;
+                document.getElementById('objL').value = 25; 
+                document.getElementById('objName').value = "TV";
+            }
+        }
+
+        function toggleMainWalls() {
+            if (!scene3d) return;
+            const isVisible = document.getElementById('toggleMainWalls3D').checked;
+            mainWallMeshes3D.forEach(mesh => { mesh.visible = isVisible; });
+            if (renderer3d && camera3d) renderer3d.render(scene3d, camera3d);
+        }
+
+        function toggleVisibility(id, show) { document.getElementById(id).style.display = show ? 'block' : 'none'; }
+
+        function togglePlanType() {
+            const isHouse = document.querySelector('input[name="planType"]:checked').value === 'house';
+            const shapeSelect = document.getElementById('roomShape');
+            document.getElementById('interiorWallsHeader').style.display = 'flex';
+            document.getElementById('interiorWallsSection').style.display = document.getElementById('cbIntWalls').checked ? 'block' : 'none';
+            shapeSelect.disabled = false;
+            shapeSelect.value = 'rect';
+            document.getElementById('extWallSettings').style.display = isHouse ? 'block' : 'none';
+            onShapeChange();
+        }
+
+        function getDirectionName(nx, ny) {
+            let angle = Math.atan2(ny, nx) * (180 / Math.PI);
+            if (angle < 0) angle += 360;
+            if (angle >= 337.5 || angle < 22.5) return "Rechts";
+            if (angle >= 22.5 && angle < 67.5) return "Unten-Rechts";
+            if (angle >= 67.5 && angle < 112.5) return "Unten";
+            if (angle >= 112.5 && angle < 157.5) return "Unten-Links";
+            if (angle >= 157.5 && angle < 202.5) return "Links";
+            if (angle >= 202.5 && angle < 247.5) return "Oben-Links";
+            if (angle >= 247.5 && angle < 292.5) return "Oben";
+            if (angle >= 292.5 && angle < 337.5) return "Oben-Rechts";
+            return "Unbekannt";
+        }
+
+        function handleDimensionChange() {
+            updateWallDropdowns();
+            updateElementList();
+            updateElectricList();
+            updateWaterList();
+            drawPlan();
+        }
+
+        function onShapeChange() {
+            elements = []; electrics = []; waters = []; objects = []; measurements = [];
+            measureStart = null;
+            updateClearMeasureButton();
+            updateCustomDimList();
+            updateElementList(); updateElectricList(); updateWaterList(); updateObjectList();
+            renderShapeInputs();
+            handleDimensionChange();
+        }
+
+        function renderShapeInputs() {
+            const shape = document.getElementById('roomShape').value;
+            const container = document.getElementById('shapeParams');
+            const standardDims = document.getElementById('standardDims');
+            let html = '';
+            if (shape === 'free') {
+                standardDims.style.display = 'none';
+                container.style.display = 'block';
+                html += `<strong>Eckpunkte (im Uhrzeigersinn):</strong><div style="margin-top:10px;">`;
+                freePoints.forEach((p, i) => {
+                    html += `<div class="point-row">
+                        <span>P${i+1}:</span>
+                        <input type="number" value="${p[0]}" onchange="updateFreePoint(${i}, 0, this.value)">
+                        <input type="number" value="${p[1]}" onchange="updateFreePoint(${i}, 1, this.value)">
+                        <button class="btn-danger" style="width:auto; padding:5px 10px; margin:0;" onclick="removeFreePoint(${i})">✖</button>
+                    </div>`;
+                });
+                html += `</div><button class="btn-success" style="padding:6px; margin-top:10px;" onclick="addFreePoint()">+ Punkt hinzufügen</button>`;
+            } else {
+                standardDims.style.display = 'flex';
+                if (shape === 'rect') container.style.display = 'none';
+                else if (shape === 'l-shape') {
+                    container.style.display = 'block';
+                    html += `<label>Wo fehlt die Ecke? <select id="lCorner" onchange="handleDimensionChange()"><option value="tr">Oben Rechts</option><option value="tl">Oben Links</option><option value="br">Unten Rechts</option><option value="bl">Unten Links</option></select></label>
+                    <div class="flex-row"><label>Ausschnitt Breite (X cm): <input type="number" id="cutW" value="200" oninput="handleDimensionChange()"></label><label>Ausschnitt Länge (Y cm): <input type="number" id="cutL" value="150" oninput="handleDimensionChange()"></label></div>`;
+                } else if (shape === 'u-shape') {
+                    container.style.display = 'block';
+                    html += `<label>Wo ist die Öffnung? <select id="uOpen" onchange="handleDimensionChange()"><option value="top">Oben</option><option value="bottom">Unten</option><option value="left">Links</option><option value="right">Rechts</option></select></label>
+                    <div class="flex-row"><label>Schenkel 1: <input type="number" id="s1" value="150" oninput="handleDimensionChange()"></label><label>Schenkel 2: <input type="number" id="s2" value="150" oninput="handleDimensionChange()"></label></div>
+                    <label>Ausschnitt-Tiefe (cm): <input type="number" id="cutT" value="200" oninput="handleDimensionChange()"></label>`;
+                }
+            }
+            container.innerHTML = html;
+        }
+
+        function updateFreePoint(index, axis, value) { freePoints[index][axis] = parseFloat(value) || 0; handleDimensionChange(); renderShapeInputs(); }
+        function addFreePoint() { const last = freePoints[freePoints.length - 1]; freePoints.push([last[0] + 50, last[1] + 50]); handleDimensionChange(); renderShapeInputs(); }
+        function removeFreePoint(index) { if (freePoints.length <= 3) return alert("Ein Polygon braucht mindestens 3 Punkte!"); freePoints.splice(index, 1); handleDimensionChange(); renderShapeInputs(); }
+
+        function getNormalizedPolygon() {
+            const shape = document.getElementById('roomShape').value;
+            let pts = [];
+            const W = parseFloat(document.getElementById('roomWidth').value) || 100;
+            const L = parseFloat(document.getElementById('roomLength').value) || 100;
+            if (shape === 'free') pts = freePoints.map(p => [...p]);
+            else if (shape === 'rect') pts = [[0,0], [W,0], [W,L], [0,L]];
+            else if (shape === 'l-shape') {
+                const corner = document.getElementById('lCorner') ? document.getElementById('lCorner').value : 'tr';
+                const cW = parseFloat(document.getElementById('cutW') ? document.getElementById('cutW').value : 0) || 0;
+                const cL = parseFloat(document.getElementById('cutL') ? document.getElementById('cutL').value : 0) || 0;
+                if(corner === 'tr') pts = [[0,0], [W-cW,0], [W-cW,cL], [W,cL], [W,L], [0,L]];
+                if(corner === 'tl') pts = [[cW,0], [W,0], [W,L], [0,L], [0,cL], [cW,cL]];
+                if(corner === 'br') pts = [[0,0], [W,0], [W,L-cL], [W-cW,L-cL], [W-cW,L], [0,L]];
+                if(corner === 'bl') pts = [[0,0], [W,0], [W,L], [cW,L], [cW,L-cL], [0,L-cL]];
+            } else if (shape === 'u-shape') {
+                const uOpen = document.getElementById('uOpen') ? document.getElementById('uOpen').value : 'top';
+                const s1 = parseFloat(document.getElementById('s1') ? document.getElementById('s1').value : 0) || 0;
+                const s2 = parseFloat(document.getElementById('s2') ? document.getElementById('s2').value : 0) || 0;
+                const cT = parseFloat(document.getElementById('cutT') ? document.getElementById('cutT').value : 0) || 0;
+                if(uOpen === 'top') pts = [[0,0], [s1,0], [s1,cT], [W-s2,cT], [W-s2,0], [W,0], [W,L], [0,L]];
+                if(uOpen === 'bottom') pts = [[0,0], [W,0], [W,L], [W-s2,L], [W-s2,L-cT], [s1,L-cT], [s1,L], [0,L]];
+                if(uOpen === 'left') pts = [[0,0], [W,0], [W,L], [0,L], [0,L-s2], [cT,L-s2], [cT,s1], [0,s1]];
+                if(uOpen === 'right') pts = [[0,0], [W,0], [W,s1], [W-cT,s1], [W-cT,L-s2], [W,L-s2], [W,L], [0,L]];
+            }
+            const minX = Math.min(...pts.map(p=>p[0]));
+            const minY = Math.min(...pts.map(p=>p[1]));
+            return pts.map(p => [p[0] - minX, p[1] - minY]);
+        }
+
+        function getWalls() {
+            const pts = getNormalizedPolygon();
+            let walls = [];
+            for (let i = 0; i < pts.length; i++) {
+                let p1 = pts[i], p2 = pts[(i + 1) % pts.length];
+                let dx = p2[0] - p1[0], dy = p2[1] - p1[1];
+                let len = Math.sqrt(dx*dx + dy*dy);
+                walls.push({ id: i, p1, p2, len, dx: dx/len, dy: dy/len, nx_out: dy/len, ny_out: -dx/len, nx_in: -dy/len, ny_in: dx/len });
+            }
+            return walls;
+        }
+
+        function getResolvedInteriorWall(w) {
+            const isHouse = document.querySelector('input[name="planType"]:checked').value === 'house';
+            const extWallThick = isHouse ? (parseFloat(document.getElementById('extWallThickness').value) || 30) : 0;
+            const pts = getNormalizedPolygon();
+            const maxX = Math.max(...pts.map(p => p[0])), maxY = Math.max(...pts.map(p => p[1]));
+            const innerLeft = extWallThick, innerTop = extWallThick;
+            const innerRight = Math.max(innerLeft, maxX - extWallThick), innerBottom = Math.max(innerTop, maxY - extWallThick);
+            const innerSpanX = Math.max(0, innerRight - innerLeft), innerSpanY = Math.max(0, innerBottom - innerTop);
+            const sizeX = w.dir === 'v' ? w.t : w.l, sizeY = w.dir === 'v' ? w.l : w.t;
+            let relX = w.anchorRight ? Math.max(0, innerSpanX - sizeX) : Math.max(0, w.x);
+            let relY = w.anchorBottom ? Math.max(0, innerSpanY - sizeY) : Math.max(0, w.y);
+            let effW = sizeX, effH = sizeY;
+            if (innerLeft + relX + effW > innerRight) {
+                if (relX === 0) effW = innerSpanX;
+                else { relX = Math.max(0, innerSpanX - effW); if (relX === 0) effW = Math.min(effW, innerSpanX); }
+            }
+            if (innerTop + relY + effH > innerBottom) {
+                if (relY === 0) effH = innerSpanY;
+                else { relY = Math.max(0, innerSpanY - effH); if (relY === 0) effH = Math.min(effH, innerSpanY); }
+            }
+            return { x: innerLeft + relX, y: innerTop + relY, w: effW, h: effH, wallH: w.h || (parseFloat(document.getElementById('roomHeight').value) || 250) };
+        }
+
+        function snapInteriorWallTo(side) {
+            const isHouse = document.querySelector('input[name="planType"]:checked').value === 'house';
+            const extWallThick = isHouse ? (parseFloat(document.getElementById('extWallThickness').value) || 30) : 0;
+            const pts = getNormalizedPolygon();
+            const innerSpanX = Math.max(0, Math.max(...pts.map(p => p[0])) - 2 * extWallThick);
+            const innerSpanY = Math.max(0, Math.max(...pts.map(p => p[1])) - 2 * extWallThick);
+            const l = parseFloat(document.getElementById('iwLength').value) || 200;
+            const t = parseFloat(document.getElementById('iwThickness').value) || 15;
+            const dir = document.getElementById('iwDir').value;
+            const sizeX = dir === 'v' ? t : l, sizeY = dir === 'v' ? l : t;
+            if (side === 'left') document.getElementById('iwX').value = 0;
+            else if (side === 'right') document.getElementById('iwX').value = Math.max(0, Math.round(innerSpanX - sizeX));
+            else if (side === 'top') document.getElementById('iwY').value = 0;
+            else if (side === 'bottom') document.getElementById('iwY').value = Math.max(0, Math.round(innerSpanY - sizeY));
+        }
+
+        function updateWallDropdowns() {
+            const walls = getWalls();
+            [document.getElementById('elemWall'), document.getElementById('elecWall'), document.getElementById('waterWall')].forEach(sel => {
+                if(!sel) return;
+                const currentVal = sel.value;
+                sel.innerHTML = '';
+                walls.forEach((w, i) => {
+                    const opt = document.createElement('option');
+                    opt.value = i;
+                    opt.textContent = `${getDirectionName(w.nx_out, w.ny_out)} (${Math.round(w.len)}cm)`;
+                    sel.appendChild(opt);
+                });
+                if (currentVal && Array.from(sel.options).some(o => o.value === currentVal)) sel.value = currentVal;
+            });
+            updateRelativeReferences();
+            updateWaterRelativeReferences();
+        }
+
+        function updateElementOptions() {
+            const type = document.getElementById('elemType').value;
+            const dirSelect = document.getElementById('elemDirection');
+            dirSelect.innerHTML = '';
+            if (type === 'door') {
+                document.getElementById('elemHeight').value = 200;
+                document.getElementById('elemZ').value = 0;
+                dirSelect.innerHTML = `<option value="door_left_in">Öffnet nach links (nach innen)</option><option value="door_right_in">Öffnet nach rechts (nach innen)</option><option value="door_left_out">Öffnet nach links (nach aussen)</option><option value="door_right_out">Öffnet nach rechts (nach aussen)</option>`;
+            } else {
+                document.getElementById('elemHeight').value = 120;
+                document.getElementById('elemZ').value = 90;
+                dirSelect.innerHTML = `<option value="tilt">Dreh-Kipp (Standard)</option><option value="fixed">Festverglast (Ohne Öffnung)</option>`;
+            }
+        }
+
+        function addInteriorWall() {
+            const l = parseFloat(document.getElementById('iwLength').value) || 200;
+            const t = parseFloat(document.getElementById('iwThickness').value) || 15;
+            const h = parseFloat(document.getElementById('iwHeight').value) || 250;
+            const x = parseFloat(document.getElementById('iwX').value) || 0;
+            const y = parseFloat(document.getElementById('iwY').value) || 0;
+            const dir = document.getElementById('iwDir').value;
+            const isHouse = document.querySelector('input[name="planType"]:checked').value === 'house';
+            const extWallThick = isHouse ? (parseFloat(document.getElementById('extWallThickness').value) || 30) : 0;
+            const pts = getNormalizedPolygon();
+            const innerSpanX = Math.max(0, Math.max(...pts.map(p => p[0])) - 2 * extWallThick);
+            const innerSpanY = Math.max(0, Math.max(...pts.map(p => p[1])) - 2 * extWallThick);
+            const sizeX = dir === 'v' ? t : l, sizeY = dir === 'v' ? l : t;
+            interiorWalls.push({
+                l, t, h, x, y, dir,
+                anchorRight: x > 0 && Math.abs((x + sizeX) - innerSpanX) < 1,
+                anchorBottom: y > 0 && Math.abs((y + sizeY) - innerSpanY) < 1,
+                id: Date.now()
+            });
+            updateInteriorWallList();
+            drawPlan();
+        }
+
+        function addElement() {
+            elements.push({
+                type: document.getElementById('elemType').value,
+                wall: parseInt(document.getElementById('elemWall').value),
+                pos: parseFloat(document.getElementById('elemPos').value) || 0,
+                size: parseFloat(document.getElementById('elemSize').value) || 0,
+                h: parseFloat(document.getElementById('elemHeight').value) || 120,
+                z: parseFloat(document.getElementById('elemZ').value) || 0,
+                direction: document.getElementById('elemDirection').value,
+                id: Date.now()
+            });
+            handleDimensionChange();
+        }
+
+        function getRotatedObjectCorners(o) {
+            const rad = ((o.rot || 0) * Math.PI) / 180;
+            const cos = Math.cos(rad), sin = Math.sin(rad);
+            const cx = o.x + o.w / 2, cy = o.y + o.l / 2;
+            const hw = o.w / 2, hl = o.l / 2;
+            return [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]].map(([dx, dy]) => [
+                cx + dx * cos - dy * sin,
+                cy + dx * sin + dy * cos
+            ]);
+        }
+
+        function isObjectInsideRoom(o, pts) {
+            const corners = getRotatedObjectCorners(o);
+            for (const c of corners) {
+                if (!pointInPolygon(c, pts)) return false;
+            }
+            return true;
+        }
+
+        function clampObjectToRoom(o, pts, fallbackPos) {
+            if (isObjectInsideRoom(o, pts)) return { x: o.x, y: o.y };
+            const maxX = Math.max(...pts.map(p => p[0]));
+            const maxY = Math.max(...pts.map(p => p[1]));
+            const corners = getRotatedObjectCorners(o);
+            const minCX = Math.min(...corners.map(c => c[0]));
+            const maxCX = Math.max(...corners.map(c => c[0]));
+            const minCY = Math.min(...corners.map(c => c[1]));
+            const maxCY = Math.max(...corners.map(c => c[1]));
+
+            let dx = 0, dy = 0;
+            if (minCX < 0) dx = -minCX;
+            else if (maxCX > maxX) dx = maxX - maxCX;
+            if (minCY < 0) dy = -minCY;
+            else if (maxCY > maxY) dy = maxY - maxCY;
+
+            const clamped = { ...o, x: Math.round(o.x + dx), y: Math.round(o.y + dy) };
+            if (isObjectInsideRoom(clamped, pts)) return { x: clamped.x, y: clamped.y };
+            return fallbackPos ? { x: fallbackPos.x, y: fallbackPos.y } : { x: 0, y: 0 };
+        }
+
+        function slideObjectInsideRoom(obj, targetX, targetY, pts, fallbackPos) {
+            const fullCand = { ...obj, x: targetX, y: targetY };
+            if (isObjectInsideRoom(fullCand, pts)) {
+                return { x: targetX, y: targetY, outOfBounds: false };
+            }
+            const xCand = { ...obj, x: targetX, y: obj.y };
+            const yCand = { ...obj, x: obj.x, y: targetY };
+            const xOk = isObjectInsideRoom(xCand, pts);
+            const yOk = isObjectInsideRoom(yCand, pts);
+            if (xOk && !yOk) return { x: targetX, y: obj.y, outOfBounds: true };
+            if (yOk && !xOk) return { x: obj.x, y: targetY, outOfBounds: true };
+            const clamped = clampObjectToRoom(fullCand, pts, fallbackPos);
+            return { x: clamped.x, y: clamped.y, outOfBounds: true };
+        }
+
+        function addObject() {
+            const name = document.getElementById('objName').value || 'Objekt';
+            const w = parseFloat(document.getElementById('objW').value) || 50;
+            const l = parseFloat(document.getElementById('objL').value) || 50;
+            const h = parseFloat(document.getElementById('objH_input').value) || 80;
+            const z = parseFloat(document.getElementById('objZ').value) || 0;
+            const x = parseFloat(document.getElementById('objX').value) || 0;
+            const y = parseFloat(document.getElementById('objY').value) || 0;
+            const rot = (((parseFloat(document.getElementById('objRot').value) || 0) % 360) + 360) % 360;
+
+            const obj = { name, w, l, h, z, x, y, rot, id: Date.now() };
+            const pts = getNormalizedPolygon();
+            const inside = isObjectInsideRoom(obj, pts);
+
+            if (!inside && !isExpertMode()) {
+                const clamped = clampObjectToRoom(obj, pts, { x: 0, y: 0 });
+                obj.x = clamped.x;
+                obj.y = clamped.y;
+                alert(`Warnung: "${name}" würde außerhalb des Raumes liegen und wurde auf die Raumgrenze gesetzt. Aktiviere "Expert", um es außerhalb abzulegen.`);
+            } else if (!inside) {
+                alert(`Hinweis (Expert aktiv): "${name}" liegt außerhalb des Raumes.`);
+            }
+
+            objects.push(obj);
+            updateObjectList();
+            drawPlan();
+        }
+
+        function updateObjectField(id, field, value) {
+            const obj = objects.find(o => o.id === id);
+            if (!obj) return;
+            const prev = { x: obj.x, y: obj.y, rot: obj.rot || 0 };
+            const num = parseFloat(value) || 0;
+            if (field === 'rot') obj.rot = (((num) % 360) + 360) % 360;
+            else obj[field] = Math.round(num);
+
+            const pts = getNormalizedPolygon();
+            if (!isObjectInsideRoom(obj, pts) && !isExpertMode()) {
+                const clamped = clampObjectToRoom(obj, pts, prev);
+                obj.x = clamped.x;
+                obj.y = clamped.y;
+                if (!isObjectInsideRoom(obj, pts)) obj.rot = prev.rot;
+                alert(`Warnung: "${obj.name}" darf ohne Expert-Modus die Raumgrenzen nicht verlassen.`);
+            }
+            updateObjectList();
+            drawPlan();
+        }
+
+        function rotateObjectBy(id, delta) {
+            const obj = objects.find(o => o.id === id);
+            if (!obj) return;
+            updateObjectField(id, 'rot', (obj.rot || 0) + delta);
+        }
+
+        function addCustomDimension() {
+            const x1 = parseFloat(document.getElementById('cdX1').value) || 0;
+            const y1 = parseFloat(document.getElementById('cdY1').value) || 0;
+            const x2 = parseFloat(document.getElementById('cdX2').value) || 0;
+            const y2 = parseFloat(document.getElementById('cdY2').value) || 0;
+            const label = (document.getElementById('cdLabel').value || '').trim();
+            measurements.push({ x1, y1, x2, y2, label, id: Date.now() });
+            document.getElementById('cdLabel').value = '';
+            updateClearMeasureButton();
+            updateCustomDimList();
+            drawPlan();
+        }
+
+        function removeCustomDimension(idx) { measurements.splice(idx, 1); updateClearMeasureButton(); updateCustomDimList(); drawPlan(); }
+
+        function updateCustomDimList() {
+            const list = document.getElementById('customDimList');
+            if (!list) return;
+            list.innerHTML = '';
+            measurements.forEach((m, i) => {
+                const dist = Math.hypot(m.x2 - m.x1, m.y2 - m.y1).toFixed(1);
+                const lbl = m.label ? `${m.label} (${dist} cm)` : `${dist} cm`;
+                const div = document.createElement('div');
+                div.className = 'element-item';
+                div.style.borderLeft = '4px solid #16a085';
+                div.innerHTML = `<span><b>${lbl}</b><br><small>(${Math.round(m.x1)},${Math.round(m.y1)}) → (${Math.round(m.x2)},${Math.round(m.y2)})</small></span><span class="delete-btn" onclick="removeCustomDimension(${i})">✖</span>`;
+                list.appendChild(div);
+            });
+        }
+
+        function calculateRoomMetrics() {
+            const pts = getNormalizedPolygon();
+            let area = 0, perimeter = 0;
+            for (let i = 0; i < pts.length; i++) {
+                let j = (i + 1) % pts.length;
+                area += pts[i][0] * pts[j][1] - pts[j][0] * pts[i][1];
+                perimeter += Math.hypot(pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]);
+            }
+            return { areaSqM: (Math.abs(area / 2) / 10000).toFixed(2), perimeterM: (perimeter / 100).toFixed(2) };
+        }
+
+        function pointInPolygon(point, vs) {
+            let x = point[0], y = point[1], inside = false;
+            for (let i = 0, j = vs.length - 1; i < vs.length; j = i++) {
+                let xi = vs[i][0], yi = vs[i][1], xj = vs[j][0], yj = vs[j][1];
+                if (((yi > y) != (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) inside = !inside;
+            }
+            return inside;
+        }
+
+        function removeInteriorWall(id) { interiorWalls = interiorWalls.filter(w => w.id !== id); updateInteriorWallList(); drawPlan(); }
+        function updateInteriorWallList() {
+            const list = document.getElementById('interiorWallList');
+            list.innerHTML = '';
+            interiorWalls.forEach(w => {
+                const div = document.createElement('div');
+                div.className = 'element-item';
+                div.innerHTML = `<span><b>Wand</b> (${w.l}cm lang, ${w.t}cm dick, ${w.h}cm hoch)<br>${w.dir === 'h' ? 'Horizontal' : 'Vertikal'} | Innen-X:${w.x} Innen-Y:${w.y}</span><span class="delete-btn" onclick="removeInteriorWall(${w.id})">✖</span>`;
+                list.appendChild(div);
+            });
+        }
+        function removeElement(id) { elements = elements.filter(e => e.id !== id); handleDimensionChange(); }
+        function updateElementList() {
+            const walls = getWalls(), list = document.getElementById('elementList');
+            list.innerHTML = '';
+            elements.forEach(e => {
+                const w = walls[e.wall];
+                const div = document.createElement('div');
+                div.className = 'element-item';
+                div.innerHTML = `<span><b>${e.type === 'window' ? '🪟 Fenster' : '🚪 Tür'}</b> (${w ? getDirectionName(w.nx_out, w.ny_out) : ''}) Pos: ${e.pos}cm</span><span class="delete-btn" onclick="removeElement(${e.id})">✖</span>`;
+                list.appendChild(div);
+            });
+        }
+
+        function updateRelativeReferences() {
+            const elecWall = parseInt(document.getElementById('elecWall').value), refSelect = document.getElementById('elecRef'), cur = refSelect.value;
+            refSelect.innerHTML = '<option value="none">Wandanfang (Ecke)</option>';
+            elements.filter(e => e.wall === elecWall).sort((a,b) => a.pos - b.pos).forEach(e => {
+                const opt = document.createElement('option'); opt.value = e.id; opt.textContent = `${e.type === 'window' ? 'Fenster' : 'Tür'} (Endet bei ${e.pos + e.size}cm)`; refSelect.appendChild(opt);
+            });
+            if (Array.from(refSelect.options).some(o => o.value === cur)) refSelect.value = cur;
+        }
+
+        function addElectric() {
+            const type = document.getElementById('elecType').value, wall = parseInt(document.getElementById('elecWall').value);
+            const refId = document.getElementById('elecRef').value, dist = parseFloat(document.getElementById('elecDist').value) || 0;
+            let absPos = dist, refName = "Wandanfang";
+            if (refId !== "none") {
+                const refEl = elements.find(e => e.id == refId);
+                if (refEl) { absPos = refEl.pos + refEl.size + dist; refName = `${refEl.type === 'door' ? 'Tür' : 'Fenster'} + ${dist}cm`; }
+            }
+            electrics.push({ type, wall, dist, absPos, refId, refName, id: Date.now() });
+            handleDimensionChange();
+        }
+        function removeElectric(id) { electrics = electrics.filter(e => e.id !== id); handleDimensionChange(); }
+        function updateElectricList() {
+            const walls = getWalls(), list = document.getElementById('electricList');
+            list.innerHTML = '';
+            electrics.forEach(e => {
+                const w = walls[e.wall];
+                let typeName = '';
+                if(e.type === 'socket') typeName = '🔌 Steckdose';
+                else if(e.type === 'switch') typeName = '💡 Schalter';
+                else if(e.type === 'internet') typeName = '🌐 Internet';
+                else if(e.type === 'network') typeName = '🖥️ Netzwerk';
+                const div = document.createElement('div');
+                div.className = 'element-item'; div.style.borderLeft = `4px solid ${ELEC_COLOR_FILL}`;
+                div.innerHTML = `<span><b>${typeName}</b> (${w ? getDirectionName(w.nx_out, w.ny_out) : ''})<br><small style="opacity:0.75;">Ref: ${e.refName} (Abs: ${e.absPos}cm)</small></span><span class="delete-btn" onclick="removeElectric(${e.id})">✖</span>`;
+                list.appendChild(div);
+            });
+        }
+
+        function updateWaterRelativeReferences() {
+            const waterWall = parseInt(document.getElementById('waterWall').value), refSelect = document.getElementById('waterRef');
+            if (!refSelect) return;
+            const cur = refSelect.value;
+            refSelect.innerHTML = '<option value="none">Wandanfang (Ecke)</option>';
+            elements.filter(e => e.wall === waterWall).sort((a,b) => a.pos - b.pos).forEach(e => {
+                const opt = document.createElement('option'); opt.value = e.id; opt.textContent = `${e.type === 'window' ? 'Fenster' : 'Tür'} (Endet bei ${e.pos + e.size}cm)`; refSelect.appendChild(opt);
+            });
+            if (Array.from(refSelect.options).some(o => o.value === cur)) refSelect.value = cur;
+        }
+        function addWater() {
+            const type = document.getElementById('waterType').value, wall = parseInt(document.getElementById('waterWall').value);
+            const refId = document.getElementById('waterRef').value, dist = parseFloat(document.getElementById('waterDist').value) || 0, z = parseFloat(document.getElementById('waterZ').value) || 60;
+            let absPos = dist, refName = "Wandanfang";
+            if (refId !== "none") {
+                const refEl = elements.find(e => e.id == refId);
+                if (refEl) { absPos = refEl.pos + refEl.size + dist; refName = `${refEl.type === 'door' ? 'Tür' : 'Fenster'} + ${dist}cm`; }
+            }
+            waters.push({ type, wall, dist, absPos, z, refId, refName, id: Date.now() });
+            handleDimensionChange();
+        }
+        function removeWater(id) { waters = waters.filter(w => w.id !== id); handleDimensionChange(); }
+        function updateWaterList() {
+            const walls = getWalls(), list = document.getElementById('waterList');
+            if (!list) return;
+            list.innerHTML = '';
+            waters.forEach(wItem => {
+                const w = walls[wItem.wall];
+                const isHot = wItem.type === 'hot';
+                const div = document.createElement('div');
+                div.className = 'element-item'; div.style.borderLeft = `4px solid ${isHot ? WATER_HOT_COLOR : WATER_COLD_COLOR}`;
+                div.innerHTML = `<span><b>${isHot ? '🔴 Warmwasser' : '🔵 Kaltwasser'}</b> (${w ? getDirectionName(w.nx_out, w.ny_out) : ''})<br><small style="opacity:0.75;">Ref: ${wItem.refName} (Abs: ${wItem.absPos}cm | H: ${wItem.z}cm)</small></span><span class="delete-btn" onclick="removeWater(${wItem.id})">✖</span>`;
+                list.appendChild(div);
+            });
+        }
+
+        function removeObject(id) { objects = objects.filter(o => o.id !== id); updateObjectList(); drawPlan(); }
+        function updateObjectList() {
+            const pts = getNormalizedPolygon();
+            const list = document.getElementById('objectList');
+            list.innerHTML = '';
+            objects.forEach(o => {
+                const outside = !isObjectInsideRoom(o, pts);
+                const div = document.createElement('div');
+                div.className = 'element-item' + (outside ? ' out-of-bounds' : '');
+                div.innerHTML = `
+                    <div style="flex:1;">
+                        <b>${o.name}</b> ${outside ? '<span style="color:#e74c3c;">⚠️ Außerhalb</span>' : ''} (${o.w}x${o.l}cm, H:${o.h})
+                        <div class="obj-inline-inputs">
+                            <label>X:<input type="number" value="${Math.round(o.x)}" onchange="updateObjectField(${o.id}, 'x', this.value)"></label>
+                            <label>Y:<input type="number" value="${Math.round(o.y)}" onchange="updateObjectField(${o.id}, 'y', this.value)"></label>
+                            <label>Z:<input type="number" value="${Math.round(o.z || 0)}" onchange="updateObjectField(${o.id}, 'z', this.value)"></label>
+                            <label>°:<input type="number" value="${Math.round(o.rot || 0)}" step="15" onchange="updateObjectField(${o.id}, 'rot', this.value)"></label>
+                            <button type="button" onclick="rotateObjectBy(${o.id}, 90)" title="+90° drehen">↻</button>
+                        </div>
+                    </div>
+                    <span class="delete-btn" onclick="removeObject(${o.id})">✖</span>`;
+                list.appendChild(div);
+            });
+        }
+
+        function calculateFlooring() {
+            if (!document.getElementById('cbFloor').checked) {
+                ['resFull','resPartial','resTotal'].forEach(id => { if (document.getElementById(id)) document.getElementById(id).textContent = '0'; });
+                return { full: 0, partial: 0, total: 0 };
+            }
+            const tileW = Math.max(1, parseFloat(document.getElementById('tileW').value) || 100);
+            const tileL = Math.max(1, parseFloat(document.getElementById('tileL').value) || 20);
+            const pts = getNormalizedPolygon();
+            const maxX = Math.max(...pts.map(p=>p[0])), maxY = Math.max(...pts.map(p=>p[1]));
+            let full = 0, partial = 0;
+            for(let y=0; y<maxY; y+=tileL) {
+                for(let x=0; x<maxX; x+=tileW) {
+                    let cInside = 0;
+                    for(let c of [[x+0.1,y+0.1],[x+tileW-0.1,y+0.1],[x+tileW-0.1,y+tileL-0.1],[x+0.1,y+tileL-0.1]]) if(pointInPolygon(c, pts)) cInside++;
+                    let polyPtInside = pts.some(p => p[0] > x && p[0] < x+tileW && p[1] > y && p[1] < y+tileL);
+                    let centerInside = pointInPolygon([x + tileW/2, y + tileL/2], pts);
+                    if (cInside === 4 && !polyPtInside) full++;
+                    else if (cInside > 0 || polyPtInside || centerInside) partial++;
+                }
+            }
+            if(document.getElementById('resFull')) document.getElementById('resFull').textContent = full;
+            if(document.getElementById('resPartial')) document.getElementById('resPartial').textContent = partial;
+            if(document.getElementById('resTotal')) document.getElementById('resTotal').textContent = full + partial;
+            return { full, partial, total: full + partial };
+        }
+
+        function createFloorPatternCanvas(type, baseColor) {
+            const cvs = document.createElement('canvas'); cvs.width = 256; cvs.height = 256;
+            const c = cvs.getContext('2d');
+            c.fillStyle = baseColor || '#d4a373'; c.fillRect(0, 0, 256, 256);
+            if (type === 'wood') {
+                c.strokeStyle = 'rgba(0,0,0,0.22)'; c.lineWidth = 2;
+                for (let x = 0; x < 256; x += 32) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, 256); c.stroke(); }
+            } else if (type === 'tiles') {
+                c.strokeStyle = 'rgba(0,0,0,0.25)'; c.lineWidth = 4;
+                for (let i = 0; i <= 256; i += 64) { c.beginPath(); c.moveTo(i,0); c.lineTo(i,256); c.stroke(); c.beginPath(); c.moveTo(0,i); c.lineTo(256,i); c.stroke(); }
+            } else if (type === 'herringbone') {
+                c.strokeStyle = 'rgba(0,0,0,0.22)'; c.lineWidth = 2;
+                for (let y = -256; y < 512; y += 32) for (let x = -256; x < 512; x += 64) { c.beginPath(); c.moveTo(x,y); c.lineTo(x+32,y+32); c.lineTo(x+64,y); c.stroke(); }
+            } else if (type === 'carpet') {
+                for (let i = 0; i < 4000; i++) { c.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)'; c.fillRect(Math.random()*256, Math.random()*256, 2, 2); }
+            } else {
+                for (let i = 0; i < 1500; i++) { c.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.08)'; c.fillRect(Math.random()*256, Math.random()*256, 4, 4); }
+            }
+            return cvs;
+        }
+
+        function drawDimLine(x1, y1, x2, y2, text, nx, ny, offset, color = null, fontColor = null, forceDraw = false) {
+            if (!forceDraw && !showDimensions()) return;
+            const dark = isDarkMode(), lineCol = color || (dark ? '#aaa' : '#555'), txtCol = fontColor || (dark ? '#f0f2f5' : '#222'), outlineCol = dark ? '#1e2022' : '#fff';
+            const ox1 = x1 + nx * offset, oy1 = y1 + ny * offset, ox2 = x2 + nx * offset, oy2 = y2 + ny * offset;
+            ctx.beginPath(); ctx.strokeStyle = lineCol; ctx.lineWidth = 1; ctx.moveTo(ox1, oy1); ctx.lineTo(ox2, oy2); ctx.stroke();
+            const tx = nx * 6, ty = ny * 6;
+            ctx.beginPath(); ctx.moveTo(ox1 - tx, oy1 - ty); ctx.lineTo(ox1 + tx, oy1 + ty); ctx.moveTo(ox2 - tx, oy2 - ty); ctx.lineTo(ox2 + tx, oy2 + ty); ctx.stroke();
+            ctx.save(); ctx.translate((ox1+ox2)/2, (oy1+oy2)/2);
+            let angle = Math.atan2(oy2-oy1, ox2-ox1); if (angle > Math.PI/2 || angle < -Math.PI/2) angle += Math.PI; ctx.rotate(angle);
+            ctx.fillStyle = txtCol; ctx.font = "bold 12px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+            ctx.strokeStyle = outlineCol; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeText(text, 0, -5); ctx.fillText(text, 0, -5); ctx.restore();
+        }
+        function drawExtension(x1, y1, x2, y2, color = '#aaa', forceDraw = false) {
+            if (!forceDraw && !showDimensions()) return;
+            ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash([4, 4]); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
+        }
+        function drawElectricalIcon(type, yOffset = 0) {
+            ctx.save(); ctx.translate(0, yOffset);
+            ctx.beginPath(); ctx.arc(0, 0, 8, 0, 2 * Math.PI); ctx.fillStyle = ELEC_COLOR_FILL; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#7d6608'; ctx.stroke();
+            if (type === 'socket') {
+                ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(-3, 0, 1.5, 0, 2*Math.PI); ctx.fill(); ctx.beginPath(); ctx.arc(3, 0, 1.5, 0, 2*Math.PI); ctx.fill();
+            } else if (type === 'switch') {
+                ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-4, 0); ctx.lineTo(4, -3); ctx.stroke();
+            } else if (type === 'internet') {
+                ctx.fillStyle = '#000'; ctx.font = "bold 10px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("@", 0, 1);
+            } else if (type === 'network') {
+                ctx.fillStyle = '#000'; ctx.font = "bold 6.5px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("LAN", 0, 0.5);
+            }
+            ctx.restore();
+        }
+        function drawWaterIcon(type, yOffset = 0) {
+            ctx.save(); ctx.translate(0, yOffset);
+            ctx.beginPath(); ctx.arc(0, 0, 8, 0, 2 * Math.PI); ctx.fillStyle = type === 'hot' ? WATER_HOT_COLOR : WATER_COLD_COLOR; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+            ctx.fillStyle = '#fff'; ctx.font = "bold 9px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(type === 'hot' ? 'W' : 'K', 0, 0.5);
+            ctx.restore();
+        }
+
+        function drawPlan() {
+            const dark = isDarkMode();
+            const isHouse = document.querySelector('input[name="planType"]:checked').value === 'house';
+            const roomName = document.getElementById('roomName').value || 'Unbenannter Plan';
+            const pts = getNormalizedPolygon(), walls = getWalls();
+            const maxX = Math.max(...pts.map(p=>p[0])), maxY = Math.max(...pts.map(p=>p[1]));
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const padding = 165;
+            const scale = Math.min((canvas.width - padding * 2) / (maxX || 1), (canvas.height - padding * 2) / (maxY || 1));
+            const pixelW = maxX * scale, pixelL = maxY * scale;
+            const offsetX = (canvas.width - pixelW) / 2, offsetY = (canvas.height - pixelL) / 2;
+            currentTransform = { scale, offsetX, offsetY };
+
+            const extWallThick = parseFloat(document.getElementById('extWallThickness').value) || 30;
+            const extWallThickPx = isHouse ? (extWallThick * scale) : 6;
+
+            if (document.getElementById('cbFloor').checked) {
+                const patCanvas = createFloorPatternCanvas(document.getElementById('floorTexture').value, document.getElementById('floorColor').value);
+                ctx.fillStyle = ctx.createPattern(patCanvas, 'repeat');
+            } else {
+                ctx.fillStyle = dark ? '#2a2e33' : '#eef2f5';
+            }
+            ctx.strokeStyle = dark ? '#cfd6dc' : '#2c3e50';
+            ctx.lineJoin = 'miter';
+            ctx.beginPath();
+            ctx.moveTo(offsetX + pts[0][0] * scale, offsetY + pts[0][1] * scale);
+            for(let i=1; i<pts.length; i++) ctx.lineTo(offsetX + pts[i][0] * scale, offsetY + pts[i][1] * scale);
+            ctx.closePath(); ctx.fill();
+            if (isHouse) { ctx.save(); ctx.clip(); ctx.lineWidth = extWallThickPx * 2; ctx.stroke(); ctx.restore(); }
+            else { ctx.lineWidth = 6; ctx.stroke(); }
+
+            ctx.fillStyle = dark ? 'rgba(255,255,255,0.25)' : 'rgba(176,196,222,0.45)';
+            ctx.font = "bold 26px 'Segoe UI', Tahoma"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+            ctx.fillText(roomName, offsetX + pixelW / 2, offsetY + pixelL / 2);
+
+            walls.forEach(w => {
+                const px1 = offsetX + w.p1[0] * scale, py1 = offsetY + w.p1[1] * scale, px2 = offsetX + w.p2[0] * scale, py2 = offsetY + w.p2[1] * scale;
+                ctx.save(); ctx.translate((px1+px2)/2 + w.nx_in * 15, (py1+py2)/2 + w.ny_in * 15);
+                let angle = Math.atan2(py2-py1, px2-px1); if (angle > Math.PI/2 || angle < -Math.PI/2) angle += Math.PI; ctx.rotate(angle);
+                ctx.fillStyle = '#16a085'; ctx.font = "bold 13px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+                ctx.fillText(getDirectionName(w.nx_out, w.ny_out), 0, showDimensions() ? -8 : 0);
+                if (showDimensions()) ctx.fillText(Math.round(w.len) + " cm", 0, 8);
+                ctx.restore();
+            });
+
+            if (document.getElementById('cbIntWalls').checked) {
+                interiorWalls.forEach(w => {
+                    const res = getResolvedInteriorWall(w);
+                    ctx.fillStyle = '#95a5a6'; ctx.fillRect(offsetX + res.x * scale, offsetY + res.y * scale, res.w * scale, res.h * scale);
+                    ctx.strokeStyle = dark ? '#cfd6dc' : '#2c3e50'; ctx.lineWidth = 2;
+                    ctx.strokeRect(offsetX + res.x * scale, offsetY + res.y * scale, res.w * scale, res.h * scale);
+                });
+            }
+
+            const groupedElectrics = {};
+            electrics.forEach(el => {
+                const key = `${el.wall}_${el.absPos}`;
+                if (!groupedElectrics[key]) groupedElectrics[key] = { wall: el.wall, absPos: el.absPos, items: [], refId: el.refId, dist: el.dist };
+                groupedElectrics[key].items.push(el);
+            });
+            const groupedWaters = {};
+            waters.forEach(wItem => {
+                const key = `${wItem.wall}_${wItem.absPos}`;
+                if (!groupedWaters[key]) groupedWaters[key] = { wall: wItem.wall, absPos: wItem.absPos, items: [], refId: wItem.refId, dist: wItem.dist };
+                groupedWaters[key].items.push(wItem);
+            });
+            const wallAnnotations = {};
+            elements.forEach(e => { (wallAnnotations[e.wall] ||= []).push({ type: 'element', data: e, sortLen: e.pos }); });
+            Object.values(groupedElectrics).forEach(g => { (wallAnnotations[g.wall] ||= []).push({ type: 'electric', data: g, sortLen: (g.refId && g.refId !== "none") ? g.dist : g.absPos }); });
+            Object.values(groupedWaters).forEach(g => { (wallAnnotations[g.wall] ||= []).push({ type: 'water', data: g, sortLen: (g.refId && g.refId !== "none") ? g.dist : g.absPos }); });
+
+            let maxDimOffset = 35;
+            Object.keys(wallAnnotations).forEach(wallIdx => {
+                const wall = walls[wallIdx]; if (!wall) return;
+                wallAnnotations[wallIdx].sort((a, b) => a.sortLen - b.sortLen);
+                let currentCount = 0;
+                wallAnnotations[wallIdx].forEach(ann => {
+                    const showAnnDim = showDimCategory(ann.type);
+                    const dimOffset = 35 + (currentCount * 35);
+                    if (showAnnDim) maxDimOffset = Math.max(maxDimOffset, dimOffset);
+
+                    if (ann.type === 'element') {
+                        const e = ann.data;
+                        const wPx1 = offsetX + wall.p1[0] * scale, wPy1 = offsetY + wall.p1[1] * scale;
+                        const startX = wPx1 + wall.dx * e.pos * scale, startY = wPy1 + wall.dy * e.pos * scale;
+                        const endX = wPx1 + wall.dx * (e.pos + e.size) * scale, endY = wPy1 + wall.dy * (e.pos + e.size) * scale;
+                        const shiftX = isHouse ? wall.nx_in * (extWallThickPx / 2) : 0, shiftY = isHouse ? wall.ny_in * (extWallThickPx / 2) : 0;
+
+                        ctx.strokeStyle = e.type === 'window' ? '#3498db' : '#e74c3c';
+                        ctx.lineWidth = isHouse ? extWallThickPx + 2 : 10;
+                        ctx.beginPath(); ctx.moveTo(startX + shiftX, startY + shiftY); ctx.lineTo(endX + shiftX, endY + shiftY); ctx.stroke();
+
+                        ctx.save();
+                        ctx.translate((startX + endX)/2 + shiftX, (startY + endY)/2 + shiftY);
+                        ctx.rotate(Math.atan2(wall.dy, wall.dx));
+                        const openingRadius = e.size * scale;
+                        if (e.type === 'door') {
+                            ctx.strokeStyle = '#e74c3c'; ctx.lineWidth = 1.5; ctx.beginPath();
+                            if (e.direction.includes('left')) ctx.arc(-openingRadius/2, 0, openingRadius, e.direction.includes('in') ? 0 : -Math.PI/2, e.direction.includes('in') ? Math.PI/2 : 0, false);
+                            else ctx.arc(openingRadius/2, 0, openingRadius, Math.PI, e.direction.includes('in') ? Math.PI/2 : -Math.PI/2, e.direction.includes('in'));
+                            ctx.stroke();
+                        } else if (e.type === 'window' && e.direction === 'tilt') {
+                            ctx.strokeStyle = '#3498db'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+                            ctx.beginPath(); ctx.moveTo(-openingRadius/2, 0); ctx.lineTo(0, -15); ctx.lineTo(openingRadius/2, 0); ctx.stroke(); ctx.setLineDash([]);
+                        }
+                        ctx.restore();
+
+                        if (showAnnDim) {
+                            if (e.pos > 0) drawDimLine(wPx1, wPy1, startX, startY, e.pos + " cm", wall.nx_out, wall.ny_out, dimOffset, null, null, true);
+                            drawDimLine(startX, startY, endX, endY, e.size + " cm", wall.nx_out, wall.ny_out, dimOffset, null, null, true);
+                        }
+                    } else if (ann.type === 'electric') {
+                        const group = ann.data;
+                        const wPx1 = offsetX + wall.p1[0] * scale, wPy1 = offsetY + wall.p1[1] * scale;
+                        const eX = wPx1 + wall.dx * group.absPos * scale, eY = wPy1 + wall.dy * group.absPos * scale;
+                        const counts = { socket: 0, switch: 0, internet: 0, network: 0 };
+                        group.items.forEach(item => counts[item.type]++);
+                        ctx.save(); ctx.translate(eX, eY); ctx.rotate(Math.atan2(wall.ny_in, wall.nx_in) - Math.PI/2);
+                        let stackY = isHouse ? extWallThickPx + 10 : 18;
+                        ['socket','switch','internet','network'].forEach(type => {
+                            if (counts[type] > 0) {
+                                drawElectricalIcon(type, stackY);
+                                stackY += 22;
+                            }
+                        });
+                        ctx.restore();
+                    } else if (ann.type === 'water') {
+                        const group = ann.data;
+                        const wPx1 = offsetX + wall.p1[0] * scale, wPy1 = offsetY + wall.p1[1] * scale;
+                        const wX = wPx1 + wall.dx * group.absPos * scale, wY = wPy1 + wall.dy * group.absPos * scale;
+                        const hasElecAtSamePos = electrics.some(el => el.wall === group.wall && el.absPos === group.absPos);
+                        let stackY = (isHouse ? extWallThickPx + 10 : 18) + (hasElecAtSamePos ? 22 : 0);
+                        ctx.save(); ctx.translate(wX, wY); ctx.rotate(Math.atan2(wall.ny_in, wall.nx_in) - Math.PI/2);
+                        group.items.forEach(item => { drawWaterIcon(item.type, stackY); stackY += 22; });
+                        ctx.restore();
+                    }
+                    if (showAnnDim) currentCount++;
+                });
+            });
+
+            const outOfBoundsNames = [];
+            if (document.getElementById('cbObjects').checked) {
+                const showObjDims = showDimCategory('object');
+                objects.forEach(obj => {
+                    const outside = !isObjectInsideRoom(obj, pts);
+                    if (outside) outOfBoundsNames.push(obj.name);
+                    const isDragged = obj.id === draggingObjId;
+                    const cx = offsetX + (obj.x + obj.w / 2) * scale;
+                    const cy = offsetY + (obj.y + obj.l / 2) * scale;
+                    const oW = obj.w * scale, oL = obj.l * scale;
+
+                    ctx.save();
+                    ctx.translate(cx, cy);
+                    ctx.rotate(((obj.rot || 0) * Math.PI) / 180);
+                    ctx.fillStyle = outside ? 'rgba(231, 76, 60, 0.35)' : (isDragged ? '#f8c471' : '#fdebd0');
+                    ctx.fillRect(-oW/2, -oL/2, oW, oL);
+                    ctx.strokeStyle = outside ? '#e74c3c' : (isDragged ? '#d35400' : '#e67e22');
+                    ctx.lineWidth = outside || isDragged ? 3 : 2;
+                    ctx.strokeRect(-oW/2, -oL/2, oW, oL);
+                    ctx.fillStyle = outside ? '#e74c3c' : '#d35400';
+                    ctx.beginPath(); ctx.moveTo(0, -oL/2 + 2); ctx.lineTo(-6, -oL/2 + 10); ctx.lineTo(6, -oL/2 + 10); ctx.closePath(); ctx.fill();
+                    ctx.fillStyle = '#222'; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+                    ctx.font = "bold 12px Arial"; ctx.fillText(obj.name, 0, showObjDims ? -6 : 0);
+                    if (showObjDims) {
+                        ctx.font = "10px Arial"; ctx.fillStyle = outside ? '#c0392b' : '#a04000';
+                        ctx.fillText(`${Math.round(obj.w)}×${Math.round(obj.l)} | ${Math.round(obj.rot || 0)}°`, 0, 9);
+                    }
+                    ctx.restore();
+                });
+            }
+
+            const banner = document.getElementById('roomWarningBanner');
+            if (outOfBoundsNames.length > 0 || dragAttemptOutOfBounds) {
+                banner.style.display = 'block';
+                banner.textContent = `⚠️ Warnung: Objekt(e) außerhalb der Raumgrenzen${outOfBoundsNames.length ? ': ' + outOfBoundsNames.join(', ') : ''}${isExpertMode() ? ' (Expert-Modus aktiv – erlaubt)' : ' (ohne Expert-Modus an Grenze begrenzt)'}`;
+            } else {
+                banner.style.display = 'none';
+            }
+
+            pts.forEach((p, index) => {
+                const px = offsetX + p[0] * scale, py = offsetY + p[1] * scale;
+                ctx.beginPath(); ctx.arc(px, py, 5, 0, 2 * Math.PI); ctx.fillStyle = '#e74c3c'; ctx.fill();
+                ctx.fillStyle = dark ? '#f0f2f5' : '#2c3e50'; ctx.font = "bold 14px Arial"; ctx.fillText(`P${index + 1}`, px + 8, py - 8);
+            });
+            const bOffset = maxDimOffset + 40;
+            drawExtension(offsetX, offsetY, offsetX, offsetY - bOffset - 5);
+            drawExtension(offsetX + pixelW, offsetY, offsetX + pixelW, offsetY - bOffset - 5);
+            drawDimLine(offsetX, offsetY, offsetX + pixelW, offsetY, "Breite: " + Math.round(maxX) + " cm", 0, -1, bOffset);
+            drawExtension(offsetX, offsetY, offsetX - bOffset - 5, offsetY);
+            drawExtension(offsetX, offsetY + pixelL, offsetX - bOffset - 5, offsetY + pixelL);
+            drawDimLine(offsetX, offsetY, offsetX, offsetY + pixelL, "Länge: " + Math.round(maxY) + " cm", -1, 0, bOffset);
+
+            measurements.forEach(m => {
+                const distCm = Math.hypot(m.x2 - m.x1, m.y2 - m.y1).toFixed(1);
+                const label = m.label ? `${m.label} (${distCm} cm)` : `${distCm} cm`;
+                const px1 = offsetX + m.x1 * scale, py1 = offsetY + m.y1 * scale, px2 = offsetX + m.x2 * scale, py2 = offsetY + m.y2 * scale;
+                ctx.beginPath(); ctx.strokeStyle = '#16a085'; ctx.lineWidth = 2.5; ctx.moveTo(px1, py1); ctx.lineTo(px2, py2); ctx.stroke();
+                ctx.fillStyle = '#16a085'; ctx.fillRect((px1+px2)/2 - 45, (py1+py2)/2 - 10, 90, 20);
+                ctx.fillStyle = '#fff'; ctx.font = "bold 11px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(label, (px1+px2)/2, (py1+py2)/2);
+            });
+
+            if (isMeasureMode && measureStart && measureHover) {
+                const px1 = offsetX + measureStart.x * scale, py1 = offsetY + measureStart.y * scale, px2 = offsetX + measureHover.x * scale, py2 = offsetY + measureHover.y * scale;
+                ctx.beginPath(); ctx.setLineDash([6,4]); ctx.strokeStyle = '#1abc9c'; ctx.lineWidth = 2.5; ctx.moveTo(px1,py1); ctx.lineTo(px2,py2); ctx.stroke(); ctx.setLineDash([]);
+            }
+            calculateFlooring();
+        }
+
+        function toggleMeasureMode() {
+            isMeasureMode = !isMeasureMode; measureStart = null; measureHover = null;
+            document.getElementById('btnMeasureToggle').classList.toggle('btn-measure-active', isMeasureMode);
+            document.getElementById('measureHint').style.display = isMeasureMode ? 'inline' : 'none';
+            canvas.classList.toggle('measuring', isMeasureMode);
+            drawPlan();
+        }
+        function clearMeasurements() { measurements = []; measureStart = null; updateClearMeasureButton(); updateCustomDimList(); drawPlan(); }
+        function updateClearMeasureButton() { document.getElementById('btnClearMeasures').style.display = measurements.length > 0 ? 'inline-block' : 'none'; }
+
+        function getCanvasCmCoords(evt) {
+            const rect = canvas.getBoundingClientRect();
+            const style = window.getComputedStyle(canvas);
+            const borderLeft = parseFloat(style.borderLeftWidth) || 0;
+            const borderTop = parseFloat(style.borderTopWidth) || 0;
+            const borderRight = parseFloat(style.borderRightWidth) || 0;
+            const borderBottom = parseFloat(style.borderBottomWidth) || 0;
+
+            const contentW = Math.max(1, rect.width - borderLeft - borderRight);
+            const contentH = Math.max(1, rect.height - borderTop - borderBottom);
+
+            const canvasAspect = canvas.width / canvas.height;
+            const boxAspect = contentW / contentH;
+            let renderW, renderH, padLeft, padTop;
+
+            if (boxAspect > canvasAspect) {
+                renderH = contentH;
+                renderW = contentH * canvasAspect;
+                padLeft = (contentW - renderW) / 2;
+                padTop = 0;
+            } else {
+                renderW = contentW;
+                renderH = contentW / canvasAspect;
+                padLeft = 0;
+                padTop = (contentH - renderH) / 2;
+            }
+
+            const px = ((evt.clientX - rect.left - borderLeft - padLeft) / renderW) * canvas.width;
+            const py = ((evt.clientY - rect.top - borderTop - padTop) / renderH) * canvas.height;
+            return {
+                x: (px - currentTransform.offsetX) / (currentTransform.scale || 1),
+                y: (py - currentTransform.offsetY) / (currentTransform.scale || 1)
+            };
+        }
+
+        function hitTestObject(pt) {
+            for (let i = objects.length - 1; i >= 0; i--) {
+                const o = objects[i];
+                const cx = o.x + o.w / 2, cy = o.y + o.l / 2;
+                const rad = -((o.rot || 0) * Math.PI) / 180;
+                const dx = pt.x - cx, dy = pt.y - cy;
+                const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+                const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+                if (Math.abs(lx) <= o.w / 2 && Math.abs(ly) <= o.l / 2) return o;
+            }
+            return null;
+        }
+
+        canvas.addEventListener('mousedown', (evt) => {
+            if (isMeasureMode || !document.getElementById('cbObjects').checked) return;
+            const pt = getCanvasCmCoords(evt);
+            const hit = hitTestObject(pt);
+            if (hit) {
+                draggingObjId = hit.id;
+                dragOffsetCm = { x: pt.x - hit.x, y: pt.y - hit.y };
+                dragLastValidPos = { x: hit.x, y: hit.y };
+                dragAttemptOutOfBounds = false;
+                canvas.classList.remove('can-grab');
+                canvas.classList.add('dragging-obj');
+                drawPlan();
+            }
+        });
+
+        canvas.addEventListener('mousemove', (evt) => {
+            const pt = getCanvasCmCoords(evt);
+            if (draggingObjId !== null) {
+                const obj = objects.find(o => o.id === draggingObjId);
+                if (obj) {
+                    const targetX = Math.round(pt.x - dragOffsetCm.x);
+                    const targetY = Math.round(pt.y - dragOffsetCm.y);
+                    const pts = getNormalizedPolygon();
+
+                    if (isExpertMode()) {
+                        obj.x = targetX;
+                        obj.y = targetY;
+                        dragAttemptOutOfBounds = !isObjectInsideRoom(obj, pts);
+                    } else {
+                        const slid = slideObjectInsideRoom(obj, targetX, targetY, pts, dragLastValidPos);
+                        obj.x = slid.x;
+                        obj.y = slid.y;
+                        dragAttemptOutOfBounds = slid.outOfBounds;
+                        if (isObjectInsideRoom(obj, pts)) {
+                            dragLastValidPos = { x: obj.x, y: obj.y };
+                        }
+                    }
+                    drawPlan();
+                }
+                return;
+            }
+            if (isMeasureMode) {
+                measureHover = pt;
+                drawPlan();
+                return;
+            }
+            const hoverObj = document.getElementById('cbObjects').checked ? hitTestObject(pt) : null;
+            canvas.classList.toggle('can-grab', !!hoverObj);
+        });
+
+        window.addEventListener('mouseup', () => {
+            if (draggingObjId !== null) {
+                const obj = objects.find(o => o.id === draggingObjId);
+                if (obj && !isExpertMode()) {
+                    const pts = getNormalizedPolygon();
+                    if (!isObjectInsideRoom(obj, pts)) {
+                        const clamped = clampObjectToRoom(obj, pts, dragLastValidPos);
+                        obj.x = clamped.x;
+                        obj.y = clamped.y;
+                    }
+                }
+                draggingObjId = null;
+                dragAttemptOutOfBounds = false;
+                canvas.classList.remove('dragging-obj');
+                updateObjectList();
+                drawPlan();
+            }
+        });
+
+        canvas.addEventListener('click', (evt) => {
+            if (!isMeasureMode) return;
+            const pt = getCanvasCmCoords(evt);
+            if (!measureStart) measureStart = pt;
+            else {
+                measurements.push({ x1: measureStart.x, y1: measureStart.y, x2: pt.x, y2: pt.y, label: '', id: Date.now() });
+                measureStart = null;
+                updateClearMeasureButton();
+                updateCustomDimList();
+            }
+            drawPlan();
+        });
+
+        // 3D (vollständig mit allen Modellen + Elektro + Wasser + transparenten Türen/Fenstern)
+        function open3D() {
+            if (typeof THREE === 'undefined') return alert("3D Bibliothek lädt noch. Bitte kurz warten und nochmal versuchen.");
+            document.getElementById('modal3d').style.display = 'flex';
+            init3D();
+        }
+        function close3D() {
+            document.getElementById('modal3d').style.display = 'none';
+            if (animationId) cancelAnimationFrame(animationId);
+            if (renderer3d) { document.getElementById('container3d').innerHTML = ''; renderer3d.dispose(); renderer3d = null; }
+            electricMeshes3D = [];
+        }
+        function download3DImage() {
+            if (!renderer3d || !scene3d || !camera3d) return;
+            renderer3d.render(scene3d, camera3d);
+            const a = document.createElement('a');
+            a.download = `3D_Ansicht_${(document.getElementById('roomName').value || 'Plan').replace(/[^a-z0-9äöüß]/gi, '_')}.png`;
+            a.href = renderer3d.domElement.toDataURL('image/png');
+            document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        }
+        function toggleElectricHighlight() {
+            if (!scene3d) return;
+            const isHighlighted = document.getElementById('highlightElec3D').checked;
+            const hlColor = new THREE.Color(document.getElementById('highlightColor3D').value);
+            electricMeshes3D.forEach(data => {
+                if (data.type === 'socket' || data.type === 'switch') {
+                    data.mesh.material.color = isHighlighted ? hlColor : new THREE.Color(data.defaultColor);
+                }
+            });
+            if (renderer3d && camera3d) renderer3d.render(scene3d, camera3d);
+        }
+        function getFloorMaterial() {
+            const tex = new THREE.CanvasTexture(createFloorPatternCanvas(document.getElementById('floorTexture').value, document.getElementById('floorColor').value));
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(6, 6);
+            return new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide });
+        }
+
+        function init3D() {
+            electricMeshes3D = []; mainWallMeshes3D = [];
+            const container = document.getElementById('container3d'); container.innerHTML = '';
+            const isHouse = document.querySelector('input[name="planType"]:checked').value === 'house';
+            const roomHeight = parseFloat(document.getElementById('roomHeight').value) || 250;
+            const extWallThick = parseFloat(document.getElementById('extWallThickness').value) || 30;
+            const defaultWallThick = isHouse ? extWallThick : 15;
+
+            scene3d = new THREE.Scene(); scene3d.background = new THREE.Color(isDarkMode() ? 0x1e2022 : 0xe0e6ed);
+            camera3d = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 1, 15000);
+            renderer3d = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+            renderer3d.setSize(container.clientWidth, container.clientHeight); container.appendChild(renderer3d.domElement);
+            controls3d = new THREE.OrbitControls(camera3d, renderer3d.domElement); controls3d.enableDamping = true; controls3d.dampingFactor = 0.05;
+
+            scene3d.add(new THREE.AmbientLight(0xffffff, 0.7));
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.6); dirLight.position.set(500, 1500, 1000); scene3d.add(dirLight);
+
+            const pts = getNormalizedPolygon();
+            if (pts.length > 2) {
+                const floorShape = new THREE.Shape();
+                pts.forEach((p, i) => i === 0 ? floorShape.moveTo(p[0], p[1]) : floorShape.lineTo(p[0], p[1]));
+                const floorMesh = new THREE.Mesh(new THREE.ShapeGeometry(floorShape), getFloorMaterial());
+                floorMesh.rotation.x = Math.PI / 2; scene3d.add(floorMesh);
+            }
+
+            const walls = getWalls();
+            walls.forEach((w, wallIdx) => {
+                const wallShape = new THREE.Shape();
+                wallShape.moveTo(0, 0); wallShape.lineTo(w.len, 0); wallShape.lineTo(w.len, roomHeight); wallShape.lineTo(0, roomHeight); wallShape.closePath();
+                elements.filter(e => e.wall === wallIdx).forEach(e => {
+                    const elemH = e.h || (e.type === 'window' ? 120 : 200), elemZ = e.z !== undefined ? e.z : (e.type === 'window' ? 90 : 0);
+                    const hole = new THREE.Path();
+                    hole.moveTo(Math.max(0.5, e.pos), Math.max(0, elemZ));
+                    hole.lineTo(Math.min(w.len - 0.5, e.pos + e.size), Math.max(0, elemZ));
+                    hole.lineTo(Math.min(w.len - 0.5, e.pos + e.size), Math.min(roomHeight - 0.5, elemZ + elemH));
+                    hole.lineTo(Math.max(0.5, e.pos), Math.min(roomHeight - 0.5, elemZ + elemH));
+                    hole.closePath();
+                    wallShape.holes.push(hole);
+                });
+                const geom = new THREE.ExtrudeGeometry(wallShape, { depth: defaultWallThick, bevelEnabled: false });
+                geom.translate(0, 0, -defaultWallThick / 2);
+                const mesh = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({ color: 0xecf0f1 }));
+                const shift3d = isHouse ? defaultWallThick / 2 : 0;
+                mesh.position.set(w.p1[0] + w.nx_in * shift3d, 0, w.p1[1] + w.ny_in * shift3d);
+                mesh.rotation.y = -Math.atan2(w.dy, w.dx);
+                scene3d.add(mesh); mainWallMeshes3D.push(mesh);
+            });
+            toggleMainWalls();
+
+            if (document.getElementById('cbIntWalls').checked) {
+                interiorWalls.forEach(w => {
+                    const res = getResolvedInteriorWall(w);
+                    const mesh = new THREE.Mesh(new THREE.BoxGeometry(res.w, res.wallH, res.h), new THREE.MeshLambertMaterial({ color: 0x95a5a6 }));
+                    mesh.position.set(res.x + res.w / 2, res.wallH / 2, res.y + res.h / 2);
+                    scene3d.add(mesh);
+                });
+            }
+
+            elements.forEach(e => {
+                const wall = walls[e.wall]; if (!wall) return;
+                const isWindow = e.type === 'window', elemH = e.h || (isWindow ? 120 : 200), elemZ = e.z !== undefined ? e.z : (isWindow ? 90 : 0);
+                const mesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(e.size, elemH, Math.min(4, defaultWallThick)),
+                    new THREE.MeshLambertMaterial({ color: isWindow ? 0x81ecec : 0xd35400, transparent: true, opacity: isWindow ? 0.28 : 0.35, depthWrite: false })
+                );
+                const shift3d = isHouse ? defaultWallThick / 2 : 0;
+                mesh.position.set(wall.p1[0] + wall.dx * (e.pos + e.size/2) + wall.nx_in * shift3d, elemZ + elemH/2, wall.p1[1] + wall.dy * (e.pos + e.size/2) + wall.ny_in * shift3d);
+                mesh.rotation.y = -Math.atan2(wall.dy, wall.dx); scene3d.add(mesh);
+            });
+
+            if (document.getElementById('cbObjects').checked) {
+                objects.forEach(o => {
+                    const name = o.name.toLowerCase();
+                    const group = new THREE.Group();
+                    let isCustom = true;
+                    let customH = o.h || 80;
+                    let customZ = o.z || 0;
+                    if ((name.includes('tv') || name.includes('fernseher')) && (o.h === 80 || !o.h)) customH = o.w * (9/16);
+
+                    if (name.includes('nachttisch')) {
+                        const objH = customH;
+                        const legH = Math.min(8, objH * 0.15);
+                        const bodyH = Math.max(10, objH - legH);
+                        const bodyMat = new THREE.MeshLambertMaterial({ color: 0xecf0f1 });
+                        const topMat = new THREE.MeshLambertMaterial({ color: 0x8B5A2B });
+                        const handleMat = new THREE.MeshLambertMaterial({ color: 0x2c3e50 });
+
+                        const body = new THREE.Mesh(new THREE.BoxGeometry(o.w, bodyH - 2, o.l), bodyMat);
+                        body.position.set(0, legH + (bodyH - 2) / 2, 0);
+                        group.add(body);
+
+                        const top = new THREE.Mesh(new THREE.BoxGeometry(o.w + 2, 2, o.l + 2), topMat);
+                        top.position.set(0, objH - 1, 0);
+                        group.add(top);
+
+                        const drawerH = (bodyH - 6) / 2;
+                        for (let i = 0; i < 2; i++) {
+                            const dy = legH + 2 + drawerH / 2 + i * (drawerH + 2);
+                            const front = new THREE.Mesh(new THREE.BoxGeometry(o.w - 4, drawerH - 1, 1.5), new THREE.MeshLambertMaterial({ color: 0xdce1e5 }));
+                            front.position.set(0, dy, o.l / 2 + 0.75);
+                            const handle = new THREE.Mesh(new THREE.BoxGeometry(Math.min(12, o.w * 0.3), 1.5, 2), handleMat);
+                            handle.position.set(0, dy, o.l / 2 + 1.8);
+                            group.add(front, handle);
+                        }
+
+                        const legGeom = new THREE.BoxGeometry(3, legH, 3);
+                        const inX = o.w / 2 - 3, inZ = o.l / 2 - 3;
+                        [[inX, inZ], [-inX, inZ], [inX, -inZ], [-inX, -inZ]].forEach(([lx, lz]) => {
+                            const leg = new THREE.Mesh(legGeom, handleMat);
+                            leg.position.set(lx, legH / 2, lz);
+                            group.add(leg);
+                        });
+                    } else if (name.includes('tisch')) {
+                        const objH = customH, topThickness = Math.min(5, objH * 0.1);
+                        const topMesh = new THREE.Mesh(new THREE.BoxGeometry(o.w, topThickness, o.l), new THREE.MeshLambertMaterial({ color: 0x8B5A2B }));
+                        topMesh.position.set(0, objH - topThickness/2, 0); group.add(topMesh);
+                        const legThickness = Math.min(o.w, o.l) > 40 ? 6 : 4, legHeight = objH - topThickness;
+                        const legGeom = new THREE.BoxGeometry(legThickness, legHeight, legThickness), legMat = new THREE.MeshLambertMaterial({ color: 0x2c3e50 }), inset = legThickness / 2 + 2;
+                        [[o.w/2 - inset, o.l/2 - inset], [-o.w/2 + inset, o.l/2 - inset], [o.w/2 - inset, -o.l/2 + inset], [-o.w/2 + inset, -o.l/2 + inset]].forEach(off => {
+                            const leg = new THREE.Mesh(legGeom, legMat); leg.position.set(off[0], legHeight/2, off[1]); group.add(leg);
+                        });
+                    } else if (name.includes('stuhl')) {
+                        const objH = customH, seatH = 45, woodMat = new THREE.MeshLambertMaterial({ color: 0x8B5A2B });
+                        const seat = new THREE.Mesh(new THREE.BoxGeometry(o.w, 4, o.l), woodMat); seat.position.set(0, seatH, 0); group.add(seat);
+                        if (objH - seatH > 0) { const back = new THREE.Mesh(new THREE.BoxGeometry(o.w, objH - seatH, 4), woodMat); back.position.set(0, seatH + (objH - seatH)/2, -o.l/2 + 2); group.add(back); }
+                        const legH = seatH - 2, legG = new THREE.BoxGeometry(4, legH, 4), inL = 4;
+                        [[o.w/2 - inL, o.l/2 - inL], [-o.w/2 + inL, o.l/2 - inL], [o.w/2 - inL, -o.l/2 + inL], [-o.w/2 + inL, -o.l/2 + inL]].forEach(off => {
+                            const leg = new THREE.Mesh(legG, woodMat); leg.position.set(off[0], legH/2, off[1]); group.add(leg);
+                        });
+                    } else if (name.includes('sofa') || name.includes('couch')) {
+                        const objH = customH, seatH = Math.min(45, objH * 0.5), mat = new THREE.MeshLambertMaterial({ color: 0x7f8c8d });
+                        const seat = new THREE.Mesh(new THREE.BoxGeometry(o.w, seatH, o.l), mat); seat.position.set(0, seatH/2, 0);
+                        const back = new THREE.Mesh(new THREE.BoxGeometry(o.w, objH - seatH, 20), mat); back.position.set(0, seatH + (objH-seatH)/2, -o.l/2 + 10);
+                        const armG = new THREE.BoxGeometry(15, seatH + 20, o.l);
+                        const armL = new THREE.Mesh(armG, mat); armL.position.set(-o.w/2 + 7.5, (seatH + 20)/2, 0);
+                        const armR = new THREE.Mesh(armG, mat); armR.position.set(o.w/2 - 7.5, (seatH + 20)/2, 0);
+                        group.add(seat, back, armL, armR);
+                    } else if (name.includes('eckbank')) {
+                        const objH = customH, seatH = Math.min(45, objH * 0.55), depth = Math.min(50, o.w/2, o.l/2), mat = new THREE.MeshLambertMaterial({ color: 0x8B5A2B });
+                        const p1 = new THREE.Mesh(new THREE.BoxGeometry(o.w, seatH, depth), mat); p1.position.set(0, seatH/2, -o.l/2 + depth/2);
+                        const p2 = new THREE.Mesh(new THREE.BoxGeometry(depth, seatH, o.l), mat); p2.position.set(-o.w/2 + depth/2, seatH/2, 0);
+                        const br1 = new THREE.Mesh(new THREE.BoxGeometry(o.w, objH - seatH, 5), mat); br1.position.set(0, seatH + (objH-seatH)/2, -o.l/2 + 2.5);
+                        const br2 = new THREE.Mesh(new THREE.BoxGeometry(5, objH - seatH, o.l), mat); br2.position.set(-o.w/2 + 2.5, seatH + (objH-seatH)/2, 0);
+                        group.add(p1, p2, br1, br2);
+                    } else if (name.includes('bett')) {
+                        const objH = customH;
+                        const legH = 12;
+                        const frameH = Math.min(22, Math.max(12, objH * 0.25));
+                        const matH = 16;
+                        const woodMat = new THREE.MeshLambertMaterial({ color: 0x8B5A2B });
+                        const legMat = new THREE.MeshLambertMaterial({ color: 0x2c3e50 });
+
+                        const legG = new THREE.BoxGeometry(5, legH, 5);
+                        const lxOff = o.w / 2 - 5, lzOff = o.l / 2 - 5;
+                        [[lxOff, lzOff], [-lxOff, lzOff], [lxOff, -lzOff], [-lxOff, -lzOff]].forEach(([lx, lz]) => {
+                            const leg = new THREE.Mesh(legG, legMat);
+                            leg.position.set(lx, legH / 2, lz);
+                            group.add(leg);
+                        });
+
+                        const frame = new THREE.Mesh(new THREE.BoxGeometry(o.w, frameH, o.l), woodMat);
+                        frame.position.set(0, legH + frameH / 2, 0);
+                        const headH = Math.max(objH, legH + frameH + 35);
+                        const headboard = new THREE.Mesh(new THREE.BoxGeometry(o.w, headH, 6), woodMat);
+                        headboard.position.set(0, headH / 2, -o.l / 2 + 3);
+                        group.add(frame, headboard);
+
+                        const matY = legH + frameH + matH / 2 - 4;
+                        const mattress = new THREE.Mesh(new THREE.BoxGeometry(o.w - 8, matH, o.l - 10), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+                        mattress.position.set(0, matY, 2);
+                        group.add(mattress);
+
+                        const duvetL = (o.l - 12) * 0.65;
+                        const duvet = new THREE.Mesh(new THREE.BoxGeometry(o.w - 6, 4, duvetL), new THREE.MeshLambertMaterial({ color: 0x5dade2 }));
+                        duvet.position.set(0, matY + matH / 2 + 1.5, o.l / 2 - duvetL / 2 - 4);
+                        group.add(duvet);
+
+                        const pilMat = new THREE.MeshLambertMaterial({ color: 0xecf0f1 }), pCount = o.w > 120 ? 2 : 1;
+                        for (let i = 0; i < pCount; i++) {
+                            const pX = pCount === 1 ? 0 : (i === 0 ? -o.w / 4 : o.w / 4);
+                            const pillow = new THREE.Mesh(new THREE.BoxGeometry(o.w / (pCount + 0.6), 9, 36), pilMat);
+                            pillow.position.set(pX, matY + matH / 2 + 4.5, -o.l / 2 + 28);
+                            group.add(pillow);
+                        }
+                    } else if (name.includes('badewanne')) {
+                        const objH = customH, mat = new THREE.MeshLambertMaterial({ color: 0xffffff }), wallD = 5;
+                        const b1 = new THREE.Mesh(new THREE.BoxGeometry(o.w, objH, wallD), mat); b1.position.set(0, objH/2, -o.l/2 + wallD/2);
+                        const b2 = new THREE.Mesh(new THREE.BoxGeometry(o.w, objH, wallD), mat); b2.position.set(0, objH/2, o.l/2 - wallD/2);
+                        const b3 = new THREE.Mesh(new THREE.BoxGeometry(wallD, objH, o.l - 2*wallD), mat); b3.position.set(-o.w/2 + wallD/2, objH/2, 0);
+                        const b4 = new THREE.Mesh(new THREE.BoxGeometry(wallD, objH, o.l - 2*wallD), mat); b4.position.set(o.w/2 - wallD/2, objH/2, 0);
+                        const floor = new THREE.Mesh(new THREE.BoxGeometry(o.w, wallD, o.l), mat); floor.position.set(0, wallD/2, 0);
+                        group.add(b1, b2, b3, b4, floor);
+                    } else if (name.includes('dusche')) {
+                        const objH = customH;
+                        const tray = new THREE.Mesh(new THREE.BoxGeometry(o.w, 10, o.l), new THREE.MeshLambertMaterial({ color: 0xffffff })); tray.position.set(0, 5, 0);
+                        const glass = new THREE.Mesh(new THREE.BoxGeometry(o.w, objH - 10, o.l), new THREE.MeshLambertMaterial({ color: 0x81ecec, transparent: true, opacity: 0.3 })); glass.position.set(0, 10 + (objH-10)/2, 0);
+                        group.add(tray, glass);
+                    } else if (name.includes('spiegelschrank')) {
+                        const objH = customH, mirrorM = new THREE.MeshStandardMaterial({ color: 0xeeeeee, metalness: 0.9, roughness: 0.1 });
+                        if (name.includes('waschbecken')) {
+                            const baseH = objH * 0.4;
+                            const base = new THREE.Mesh(new THREE.BoxGeometry(o.w, baseH, o.l), new THREE.MeshLambertMaterial({ color: 0x95a5a6 })); base.position.set(0, baseH/2, 0);
+                            const sinkH = 5, sink = new THREE.Mesh(new THREE.BoxGeometry(o.w + 2, sinkH, o.l + 2), new THREE.MeshLambertMaterial({ color: 0xffffff })); sink.position.set(0, baseH + sinkH/2, 0);
+                            const sCount = o.w > 100 ? 2 : 1, hW = (o.w / sCount) * 0.6, hM = new THREE.MeshLambertMaterial({ color: 0xbdc3c7 });
+                            for (let i = 0; i < sCount; i++) {
+                                const hX = sCount === 1 ? 0 : (i === 0 ? -o.w/4 : o.w/4);
+                                const hole = new THREE.Mesh(new THREE.BoxGeometry(hW, sinkH + 1, o.l * 0.6), hM); hole.position.set(hX, baseH + sinkH/2 + 0.5, 0); group.add(hole);
+                            }
+                            const mirror = new THREE.Mesh(new THREE.BoxGeometry(o.w, objH * 0.4, 15), mirrorM); mirror.position.set(0, objH - (objH*0.4)/2, -o.l/2 + 7.5);
+                            group.add(base, sink, mirror);
+                        } else {
+                            const mirror = new THREE.Mesh(new THREE.BoxGeometry(o.w, objH, o.l), mirrorM); mirror.position.set(0, objH/2, 0); group.add(mirror);
+                        }
+                    } else if (name.includes('spiegel')) {
+                        const mirror = new THREE.Mesh(new THREE.BoxGeometry(o.w, customH, 3), new THREE.MeshStandardMaterial({ color: 0xeeeeee, metalness: 0.9, roughness: 0.05 }));
+                        mirror.position.set(0, customH/2, 0); group.add(mirror);
+                    } else if (name.includes('schrank')) {
+                        const objH = customH;
+                        const plinthH = Math.min(8, objH * 0.08);
+                        const bodyH = objH - plinthH;
+                        const bodyMat = new THREE.MeshLambertMaterial({ color: 0xf5f6fa });
+                        const doorMat = new THREE.MeshLambertMaterial({ color: 0xe6e9ef });
+                        const darkMat = new THREE.MeshLambertMaterial({ color: 0x2c3e50 });
+
+                        const plinth = new THREE.Mesh(new THREE.BoxGeometry(o.w - 4, plinthH, o.l - 4), darkMat);
+                        plinth.position.set(0, plinthH / 2, 0);
+                        const body = new THREE.Mesh(new THREE.BoxGeometry(o.w, bodyH, o.l), bodyMat);
+                        body.position.set(0, plinthH + bodyH / 2, 0);
+                        group.add(plinth, body);
+
+                        const doors = o.w > 150 ? 3 : (o.w > 70 ? 2 : 1);
+                        const doorW = (o.w - (doors + 1) * 2) / doors;
+                        for (let i = 0; i < doors; i++) {
+                            const dx = -o.w / 2 + 2 + doorW / 2 + i * (doorW + 2);
+                            const door = new THREE.Mesh(new THREE.BoxGeometry(doorW, bodyH - 4, 1.5), doorMat);
+                            door.position.set(dx, plinthH + bodyH / 2, o.l / 2 + 0.75);
+                            const handleX = dx + (i % 2 === 0 ? doorW * 0.35 : -doorW * 0.35);
+                            const handle = new THREE.Mesh(new THREE.BoxGeometry(1.5, Math.min(22, bodyH * 0.2), 2.5), darkMat);
+                            handle.position.set(handleX, plinthH + bodyH * 0.5, o.l / 2 + 2);
+                            group.add(door, handle);
+                        }
+                    } else if (name.includes('sideboard')) {
+                        const objH = customH;
+                        const legH = Math.min(12, objH * 0.18);
+                        const bodyH = Math.max(15, objH - legH - 3);
+                        const bodyMat = new THREE.MeshLambertMaterial({ color: 0xecf0f1 });
+                        const doorMat = new THREE.MeshLambertMaterial({ color: 0xd5dbdb });
+                        const topMat = new THREE.MeshLambertMaterial({ color: 0x34495e });
+
+                        const body = new THREE.Mesh(new THREE.BoxGeometry(o.w, bodyH, o.l), bodyMat);
+                        body.position.set(0, legH + bodyH / 2, 0);
+                        const top = new THREE.Mesh(new THREE.BoxGeometry(o.w + 2, 3, o.l + 2), topMat);
+                        top.position.set(0, legH + bodyH + 1.5, 0);
+                        group.add(body, top);
+
+                        const cols = Math.max(2, Math.min(4, Math.round(o.w / 50)));
+                        const colW = (o.w - (cols + 1) * 2) / cols;
+                        for (let i = 0; i < cols; i++) {
+                            const cx = -o.w / 2 + 2 + colW / 2 + i * (colW + 2);
+                            const door = new THREE.Mesh(new THREE.BoxGeometry(colW, bodyH - 4, 1.5), doorMat);
+                            door.position.set(cx, legH + bodyH / 2, o.l / 2 + 0.75);
+                            const handle = new THREE.Mesh(new THREE.BoxGeometry(Math.min(10, colW * 0.3), 1.5, 2), topMat);
+                            handle.position.set(cx, legH + bodyH - 8, o.l / 2 + 1.8);
+                            group.add(door, handle);
+                        }
+
+                        const legG = new THREE.BoxGeometry(4, legH, 4);
+                        const inX = o.w / 2 - 5, inZ = o.l / 2 - 5;
+                        [[inX, inZ], [-inX, inZ], [inX, -inZ], [-inX, -inZ]].forEach(([lx, lz]) => {
+                            const leg = new THREE.Mesh(legG, topMat);
+                            leg.position.set(lx, legH / 2, lz);
+                            group.add(leg);
+                        });
+                    } else if (name.includes('regal')) {
+                        const objH = customH;
+                        const boardT = 3;
+                        const woodMat = new THREE.MeshLambertMaterial({ color: 0x9c6f44 });
+                        const backMat = new THREE.MeshLambertMaterial({ color: 0x7f5539 });
+
+                        const sideL = new THREE.Mesh(new THREE.BoxGeometry(boardT, objH, o.l), woodMat);
+                        sideL.position.set(-o.w / 2 + boardT / 2, objH / 2, 0);
+                        const sideR = new THREE.Mesh(new THREE.BoxGeometry(boardT, objH, o.l), woodMat);
+                        sideR.position.set(o.w / 2 - boardT / 2, objH / 2, 0);
+                        const back = new THREE.Mesh(new THREE.BoxGeometry(o.w - 2 * boardT, objH, 2), backMat);
+                        back.position.set(0, objH / 2, -o.l / 2 + 1);
+                        group.add(sideL, sideR, back);
+
+                        const shelfCount = Math.max(2, Math.floor(objH / 35) + 1);
+                        for (let i = 0; i < shelfCount; i++) {
+                            const sy = boardT / 2 + (i / (shelfCount - 1)) * (objH - boardT);
+                            const shelf = new THREE.Mesh(new THREE.BoxGeometry(o.w - 2 * boardT, boardT, o.l), woodMat);
+                            shelf.position.set(0, sy, 0);
+                            group.add(shelf);
+                        }
+                    } else if (name.includes('lowboard')) {
+                        const mesh = new THREE.Mesh(new THREE.BoxGeometry(o.w, customH, o.l), new THREE.MeshLambertMaterial({ color: 0xecf0f1 }));
+                        mesh.position.set(0, customH/2, 0); group.add(mesh);
+                    } else if (name.includes('ofen') || name.includes('herd') || name.includes('kamin')) {
+                        const body = new THREE.Mesh(new THREE.BoxGeometry(o.w, customH, o.l), new THREE.MeshLambertMaterial({ color: 0x34495e })); body.position.set(0, customH/2, 0);
+                        const door = new THREE.Mesh(new THREE.BoxGeometry(o.w * 0.7, customH * 0.5, 2), new THREE.MeshLambertMaterial({ color: 0x1abc9c, transparent: true, opacity: 0.5 })); door.position.set(0, customH * 0.4, o.l/2 + 0.1);
+                        const top = new THREE.Mesh(new THREE.BoxGeometry(o.w * 0.8, 1, o.l * 0.8), new THREE.MeshLambertMaterial({ color: 0x111111 })); top.position.set(0, customH + 0.5, 0);
+                        group.add(body, door, top);
+                    } else if (name.includes('tv') || name.includes('fernseher')) {
+                        const tvH = customH, screen = new THREE.Mesh(new THREE.BoxGeometry(o.w, tvH, 5), new THREE.MeshLambertMaterial({ color: 0x111111 }));
+                        if (customZ > 0) { screen.position.set(0, tvH/2, 0); group.add(screen); }
+                        else {
+                            const standH = Math.min(5, tvH * 0.1); screen.position.set(0, standH + tvH/2, 0);
+                            const stand = new THREE.Mesh(new THREE.BoxGeometry(o.w * 0.4, standH, Math.min(o.l, 30)), new THREE.MeshLambertMaterial({ color: 0x333333 })); stand.position.set(0, standH/2, 0);
+                            group.add(screen, stand);
+                        }
+                    } else {
+                        isCustom = false;
+                    }
+
+                    if (!isCustom) {
+                        const box = new THREE.Mesh(new THREE.BoxGeometry(o.w, customH, o.l), new THREE.MeshLambertMaterial({ color: 0xf39c12 }));
+                        box.position.set(0, customH/2, 0);
+                        group.add(box);
+                    }
+
+                    group.position.set(o.x + o.w/2, customZ, o.y + o.l/2);
+                    group.rotation.y = -((o.rot || 0) * Math.PI) / 180;
+                    scene3d.add(group);
+                });
+            }
+
+            const isHighlighted = document.getElementById('highlightElec3D').checked;
+            const hlColor = new THREE.Color(document.getElementById('highlightColor3D').value);
+            const grouped3DElectrics = {};
+            electrics.forEach(el => {
+                const key = `${el.wall}_${el.absPos}`;
+                if (!grouped3DElectrics[key]) grouped3DElectrics[key] = { wall: el.wall, absPos: el.absPos, items: [] };
+                grouped3DElectrics[key].items.push(el);
+            });
+            Object.values(grouped3DElectrics).forEach(group => {
+                const wall = walls[group.wall]; if (!wall) return;
+                const cx = wall.p1[0] + wall.dx * group.absPos, cz = wall.p1[1] + wall.dy * group.absPos;
+                const offset = (isHouse ? defaultWallThick : defaultWallThick / 2) + 1;
+                let topY = 105, bottomY = 30;
+                group.items.forEach(el => {
+                    const defaultFrameColor = 0xf1c40f;
+                    const frameColor = (isHighlighted && (el.type === 'socket' || el.type === 'switch')) ? hlColor : new THREE.Color(defaultFrameColor);
+                    const currentY = el.type === 'switch' ? (topY -= 9, topY + 9) : (bottomY += 9, bottomY - 9);
+                    const mesh = new THREE.Mesh(new THREE.BoxGeometry(8, 8, 2), new THREE.MeshLambertMaterial({ color: frameColor }));
+                    electricMeshes3D.push({ mesh, defaultColor: defaultFrameColor, type: el.type });
+                    if (el.type === 'socket') {
+                        const holeMat = new THREE.MeshBasicMaterial({ color: 0x222222 }), holeGeom = new THREE.CylinderGeometry(0.6, 0.6, 2.2, 8);
+                        const h1 = new THREE.Mesh(holeGeom, holeMat); h1.rotation.x = Math.PI/2; h1.position.set(-1.5, 0, 0); mesh.add(h1);
+                        const h2 = new THREE.Mesh(holeGeom, holeMat); h2.rotation.x = Math.PI/2; h2.position.set(1.5, 0, 0); mesh.add(h2);
+                    } else if (el.type === 'switch') {
+                        const btn = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 3), new THREE.MeshLambertMaterial({ color: 0xecf0f1 })); mesh.add(btn);
+                    } else if (el.type === 'internet' || el.type === 'network') {
+                        const port = new THREE.Mesh(new THREE.BoxGeometry(3, 2, 2.2), new THREE.MeshLambertMaterial({ color: 0x3498db })); mesh.add(port);
+                    }
+                    mesh.position.set(cx + wall.nx_in * offset, currentY, cz + wall.ny_in * offset);
+                    mesh.rotation.y = -Math.atan2(wall.dy, wall.dx); scene3d.add(mesh);
+                });
+            });
+
+            waters.forEach(wt => {
+                const wall = walls[wt.wall]; if (!wall) return;
+                const cx = wall.p1[0] + wall.dx * wt.absPos, cz = wall.p1[1] + wall.dy * wt.absPos;
+                const offset = (isHouse ? defaultWallThick : defaultWallThick / 2) + 2;
+                const waterGroup = new THREE.Group();
+                const rosette = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 1.5, 16), new THREE.MeshLambertMaterial({ color: 0xbdc3c7 })); rosette.rotation.x = Math.PI/2;
+                const pipe = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 5, 16), new THREE.MeshLambertMaterial({ color: wt.type === 'hot' ? 0xe74c3c : 0x2980b9 })); pipe.rotation.x = Math.PI/2; pipe.position.set(0, 0, 2);
+                waterGroup.add(rosette, pipe);
+                waterGroup.position.set(cx + wall.nx_in * offset, wt.z || 60, cz + wall.ny_in * offset);
+                waterGroup.rotation.y = -Math.atan2(wall.dy, wall.dx); scene3d.add(waterGroup);
+            });
+
+            const maxX = Math.max(...pts.map(p=>p[0])) || 500, maxY = Math.max(...pts.map(p=>p[1])) || 500;
+            controls3d.target.set(maxX / 2, roomHeight / 2, maxY / 2);
+            camera3d.position.set(maxX / 2, roomHeight * 3 + 200, maxY + 600);
+            controls3d.update();
+            function animate() { animationId = requestAnimationFrame(animate); controls3d.update(); renderer3d.render(scene3d, camera3d); }
+            animate();
+        }
+
+        window.addEventListener('resize', () => {
+            if (renderer3d && camera3d) {
+                const container = document.getElementById('container3d');
+                camera3d.aspect = container.clientWidth / container.clientHeight;
+                camera3d.updateProjectionMatrix();
+                renderer3d.setSize(container.clientWidth, container.clientHeight);
+            }
+        });
+
+        async function exportPDF() {
+            if (!window.jspdf || !window.jspdf.jsPDF) return alert("Bitte warten, PDF-Engine lädt noch...");
+            const roomName = document.getElementById('roomName').value || 'Plan';
+            const doc = new window.jspdf.jsPDF('p', 'mm', 'a4');
+            doc.setFont("helvetica", "bold"); doc.setFontSize(22); doc.text("Plan: " + roomName, 105, 20, null, null, "center");
+            const pdfWidth = 180, pdfHeight = (canvas.height / canvas.width) * pdfWidth;
+            doc.addImage(canvas.toDataURL('image/png', 1.0), 'PNG', (210 - pdfWidth)/2, 30, pdfWidth, pdfHeight);
+            const metrics = calculateRoomMetrics();
+            const ty = 30 + pdfHeight + 8;
+            doc.setFontSize(10.5); doc.setFont("helvetica", "normal");
+            doc.text(`Grundfläche: ${metrics.areaSqM} m² | Wandumfang: ${metrics.perimeterM} m`, 20, ty);
+            doc.save(`Plan_${roomName.replace(/[^a-z0-9äöüß]/gi, '_')}.pdf`);
+        }
+
+        function resetPdfDirectory() { pdfDirectoryHandle = null; alert("Der automatische Speicherort wurde zurückgesetzt."); }
+
+        function newProject() {
+            if (!confirm("Möchtest du wirklich ein neues Projekt beginnen? Ungespeicherte Änderungen gehen verloren.")) return;
+            document.querySelector('input[name="planType"][value="room"]').checked = true;
+            document.getElementById('roomName').value = "Wohnzimmer";
+            document.getElementById('roomHeight').value = 250;
+            document.getElementById('roomShape').value = "rect";
+            document.getElementById('roomWidth').value = 500;
+            document.getElementById('roomLength').value = 400;
+            document.getElementById('extWallThickness').value = 30;
+            document.getElementById('cbExpertMode').checked = false;
+            document.getElementById('cbShowDims').checked = true;
+            toggleAllDimsMaster(true);
+            elements = []; electrics = []; waters = []; objects = []; interiorWalls = []; measurements = [];
+            freePoints = [[0,0], [800,0], [800,600], [400,800], [0,600]];
+            togglePlanType(); updateElementList(); updateElectricList(); updateWaterList(); updateObjectList(); updateInteriorWallList(); updateCustomDimList(); updateClearMeasureButton(); renderShapeInputs(); handleDimensionChange();
+        }
+
+        function saveProject() {
+            const roomName = document.getElementById('roomName').value.trim();
+            if (!roomName) return alert("Bitte gib einen Namen ein.");
+            const data = {
+                planType: document.querySelector('input[name="planType"]:checked').value,
+                roomName, roomHeight: document.getElementById('roomHeight').value, roomShape: document.getElementById('roomShape').value,
+                roomWidth: document.getElementById('roomWidth').value, roomLength: document.getElementById('roomLength').value,
+                extWallThickness: document.getElementById('extWallThickness').value,
+                cbShowDims: document.getElementById('cbShowDims').checked, cbDimElec: document.getElementById('cbDimElec').checked,
+                cbDimWater: document.getElementById('cbDimWater').checked, cbDimObjects: document.getElementById('cbDimObjects').checked,
+                cbDimElems: document.getElementById('cbDimElems').checked, cbIntWalls: document.getElementById('cbIntWalls').checked,
+                cbObjects: document.getElementById('cbObjects').checked, cbFloor: document.getElementById('cbFloor').checked,
+                floorTexture: document.getElementById('floorTexture').value, floorColor: document.getElementById('floorColor').value,
+                tileW: document.getElementById('tileW').value, tileL: document.getElementById('tileL').value,
+                darkMode: isDarkMode(), expertMode: isExpertMode(),
+                elements, electrics, waters, objects, interiorWalls, measurements, freePoints
+            };
+            const a = document.createElement('a');
+            a.href = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(data));
+            a.download = `Projekt_${roomName.replace(/[^a-z0-9äöüß]/gi, '_')}.json`;
+            document.body.appendChild(a); a.click(); a.remove();
+        }
+
+        function loadProject(event) {
+            const file = event.target.files[0]; if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    document.querySelector(`input[name="planType"][value="${data.planType}"]`).checked = true;
+                    document.getElementById('roomName').value = data.roomName;
+                    document.getElementById('roomHeight').value = data.roomHeight || 250;
+                    document.getElementById('roomShape').value = data.roomShape || 'rect';
+                    document.getElementById('roomWidth').value = data.roomWidth || 500;
+                    document.getElementById('roomLength').value = data.roomLength || 400;
+                    document.getElementById('extWallThickness').value = data.extWallThickness || 30;
+                    document.getElementById('cbShowDims').checked = data.cbShowDims !== undefined ? data.cbShowDims : true;
+                    document.getElementById('cbDimElec').checked = data.cbDimElec !== undefined ? data.cbDimElec : true;
+                    document.getElementById('cbDimWater').checked = data.cbDimWater !== undefined ? data.cbDimWater : true;
+                    document.getElementById('cbDimObjects').checked = data.cbDimObjects !== undefined ? data.cbDimObjects : true;
+                    document.getElementById('cbDimElems').checked = data.cbDimElems !== undefined ? data.cbDimElems : true;
+                    document.getElementById('cbIntWalls').checked = data.cbIntWalls || false;
+                    document.getElementById('cbObjects').checked = data.cbObjects || false;
+                    document.getElementById('cbFloor').checked = data.cbFloor || false;
+                    if (data.floorTexture) document.getElementById('floorTexture').value = data.floorTexture;
+                    if (data.floorColor) document.getElementById('floorColor').value = data.floorColor;
+                    if (data.darkMode !== undefined) toggleDarkMode(data.darkMode);
+                    if (data.expertMode !== undefined) document.getElementById('cbExpertMode').checked = data.expertMode;
+                    elements = data.elements || []; electrics = data.electrics || []; waters = data.waters || [];
+                    objects = (data.objects || []).map(o => ({ rot: 0, ...o }));
+                    interiorWalls = data.interiorWalls || []; measurements = data.measurements || [];
+                    freePoints = data.freePoints || [[0,0],[800,0],[800,600],[400,800],[0,600]];
+                    toggleVisibility('interiorWallsSection', document.getElementById('cbIntWalls').checked);
+                    toggleVisibility('objectsSection', document.getElementById('cbObjects').checked);
+                    toggleVisibility('floorSection', document.getElementById('cbFloor').checked);
+                    updateElementList(); updateElectricList(); updateWaterList(); updateObjectList(); updateInteriorWallList(); updateCustomDimList(); updateClearMeasureButton();
+                    renderShapeInputs(); handleDimensionChange();
+                } catch (err) { alert("Fehler beim Laden des Projekts."); console.error(err); }
+            };
+            reader.readAsText(file); event.target.value = '';
+        }
+
+        window.onload = () => {
+            try { if (localStorage.getItem('raumplaner_darkmode') === '1') toggleDarkMode(true); } catch (e) {}
+            togglePlanType(); updateElementOptions();
+        };
+    </script>
+</body>
+</html>
